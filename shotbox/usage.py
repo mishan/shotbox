@@ -84,6 +84,23 @@ class Sampler:
         self._done.set()
 
 
+# The user's systemd's own slices: a terminal's, a desktop's services', the
+# MCP server's. Programs under one would share its caps with the desktop.
+STANDARD = ("app.slice", "session.slice", "background.slice")
+
+
+def parent(cgroup, uid):
+    """The slice of the user's systemd that a process is in, from its
+    /proc/PID/cgroup, `cgroup`; None where it's in none of its own, or in
+    one of its standard ones."""
+    path = next((line[3:] for line in cgroup.splitlines() if line.startswith("0::")), "")
+    parts = path.split("/")
+    if f"user@{uid}.service" not in parts:
+        return None
+    slices = [p for p in parts[parts.index(f"user@{uid}.service") + 1:] if p.endswith(".slice")]
+    return slices[-1] if slices and slices[-1] not in STANDARD else None
+
+
 class Slice:
     """A systemd slice of the user's for the session's programs, which
     `wrap` runs each in a scope of: made, and held while the session
@@ -91,8 +108,12 @@ class Slice:
     user's systemd can't make one."""
 
     def __init__(self, name):
-        # A dash in a slice's name is a slice it's in: shotbox, the session.
-        self.name = f"shotbox-{name.removeprefix('shotbox-')}-programs.slice"
+        # A dash in a slice's name is a slice it's in: shotbox, the session,
+        # under whatever slice shotbox was started in, so whoever started it
+        # caps its programs and is charged for them.
+        self.parent = parent(Path("/proc/self/cgroup").read_text(), os.getuid())
+        stem = self.parent.removesuffix(".slice") + "-" if self.parent else ""
+        self.name = f"{stem}shotbox-{name.removeprefix('shotbox-')}-programs.slice"
         self.holder = subprocess.Popen(self.wrap(["sleep", "infinity"]), start_new_session=True,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL)
@@ -168,9 +189,10 @@ class Slice:
                     if subprocess.run(["busctl", "--user", "call", "org.freedesktop.systemd1",
                                        "/org/freedesktop/systemd1",
                                        "org.freedesktop.systemd1.Manager", "StartTransientUnit",
-                                       "ssa(sv)a(sa(sv))", scope, "fail", "2", "PIDs", "au", "1",
-                                       str(pid), "Description", "s",
-                                       "what a shotbox session left to finish", "0"],
+                                       "ssa(sv)a(sa(sv))", scope, "fail", str(2 + bool(self.parent)),
+                                       "PIDs", "au", "1", str(pid), "Description", "s",
+                                       "what a shotbox session left to finish",
+                                       *(["Slice", "s", self.parent] if self.parent else []), "0"],
                                       stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL,
                                       timeout=max(end - time.monotonic(), 0.1)).returncode == 0:
