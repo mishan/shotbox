@@ -5,6 +5,7 @@ of its own nests there, capped. test/usage_test.py."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -59,6 +60,8 @@ for cgroup, want, what in [
          "a scope in a slice of its launcher's: that slice, escapes kept"),
         (f"{user}/small.slice/small-x.slice/run-r1.scope\n", "small-x.slice",
          "a scope in a nested slice: the innermost"),
+        (f"{user}/__job.slice/run-r1.scope\n", "_job.slice",
+         "a slice named with a leading _: the unit's name, not its cgroup's"),
         (f"{user}/small.slice/job.service\n", "small.slice",
          "a service: the slice it's in"),
         (f"1:name=systemd:/x\n{user}/small.slice/run-r1.scope\n", "small.slice",
@@ -80,40 +83,53 @@ for cgroup, want, what in [
     got = usage.parent(cgroup, uid)
     check(got == want, f"parent: {what}" + ("" if got == want else f": {got!r}"))
 
-# Live: a test-owned slice, capped, with this test in a scope in it.
-test = f"sbtest\\x2d{uuid.uuid4().hex[:12]}.slice"
+# Live: a test-owned slice, capped, with this test in a scope in it; one
+# named with a leading _ too, whose cgroup systemd names with one more.
 ctl = ["systemctl", "--user"]
-if subprocess.run([*ctl, "set-property", "--runtime", test, "MemoryMax=96M",
-                   "MemorySwapMax=0"], stderr=subprocess.DEVNULL).returncode != 0:
-    print("skip  a Slice nested in its launcher's slice: no user systemd to set a slice's caps")
-    sys.exit(0)
-try:
-    out = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", f"--slice={test}",
-                          sys.executable, __file__, "inside"], capture_output=True, text=True,
-                         timeout=60)
+
+
+def live(test):
+    """True where the user's systemd let the test cap a slice."""
+    if not shutil.which("systemctl") or subprocess.run(
+            [*ctl, "set-property", "--runtime", test, "MemoryMax=96M", "MemorySwapMax=0"],
+            stderr=subprocess.DEVNULL).returncode != 0:
+        print("skip  a Slice nested in its launcher's slice: no user systemd to set a slice's caps")
+        return False
+    cgroup = "_" + test if test.startswith("_") else test
     try:
-        got = json.loads(out.stdout)
-    except ValueError:
-        got = None
-    if got and got.get("skip"):
-        print("skip  a Slice nested in its launcher's slice: no slice with memory.peak")
-        sys.exit(fails > 0)
-    check(got is not None, "a Slice in a capped slice ran" + ("" if got else f": {out.stderr.strip()}"))
-    if got:
-        check(f"/{test}/" in got["where"],
-              f"a program goes under the slice shotbox was started in: {got['where'].strip()}")
-        check(got["big"] == -9, f"a program over that slice's cap is killed: status {got['big']}")
-        check(f"/{test}/" in got["spared"] and "-finishing-" in got["spared"],
-              f"what finishes after the session stays in that slice: {got['spared'].strip()}")
-finally:
-    for what in (["kill", "--signal=KILL"], ["stop"], ["revert"]):
-        subprocess.run([*ctl, *what, test], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    # The scope of the program killed over the cap is left failed.
-    failed = subprocess.run([*ctl, "list-units", "--failed", "--plain", "--no-legend"],
-                            capture_output=True, text=True).stdout.splitlines()
-    for unit in (line.split()[0] for line in failed if line.strip()):
-        where = subprocess.run([*ctl, "show", "-P", "Slice", unit], capture_output=True,
-                               text=True).stdout
-        if where.startswith(test.removesuffix(".slice")):
-            subprocess.run([*ctl, "reset-failed", unit])
+        out = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", f"--slice={test}",
+                              sys.executable, __file__, "inside"], capture_output=True,
+                             text=True, timeout=60)
+        try:
+            got = json.loads(out.stdout)
+        except ValueError:
+            got = None
+        if got and got.get("skip"):
+            print("skip  a Slice nested in its launcher's slice: no slice with memory.peak")
+            return False
+        check(got is not None,
+              f"a Slice in a capped slice ran ({test})" + ("" if got else f": {out.stderr.strip()}"))
+        if got:
+            check(f"/{cgroup}/" in got["where"],
+                  f"a program goes under the slice shotbox was started in: {got['where'].strip()}")
+            check(got["big"] == -9, f"a program over that slice's cap is killed: status {got['big']}")
+            check(f"/{cgroup}/" in got["spared"] and "-finishing-" in got["spared"],
+                  f"what finishes after the session stays in that slice: {got['spared'].strip()}")
+    finally:
+        for what in (["kill", "--signal=KILL"], ["stop"], ["revert"]):
+            subprocess.run([*ctl, *what, test], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # The scope of the program killed over the cap is left failed.
+        failed = subprocess.run([*ctl, "list-units", "--failed", "--plain", "--no-legend"],
+                                capture_output=True, text=True).stdout.splitlines()
+        for unit in (line.split()[0] for line in failed if line.strip()):
+            where = subprocess.run([*ctl, "show", "-P", "Slice", unit], capture_output=True,
+                                   text=True).stdout
+            if where.startswith(test.removesuffix(".slice")):
+                subprocess.run([*ctl, "reset-failed", unit])
+    return True
+
+
+tag = uuid.uuid4().hex[:12]
+if live(f"sbtest\\x2d{tag}.slice"):
+    live(f"_sbtest\\x2d{tag}.slice")
 sys.exit(fails > 0)

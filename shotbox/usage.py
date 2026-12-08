@@ -93,13 +93,15 @@ def parent(cgroup, uid):
     """The slice of the user's systemd that a process is in, from its
     /proc/PID/cgroup, `cgroup`; None where it's in none of its own, or
     anywhere under one of its standard ones: those hold the desktop's
-    apps and terminals, not a launcher that caps what it starts."""
+    apps and terminals, not a launcher that caps what it starts. The
+    name is the unit's: systemd puts one more _ before a cgroup's name
+    that starts with one."""
     path = next((line[3:] for line in cgroup.splitlines() if line.startswith("0::")), "")
     parts = path.split("/")
     if f"user@{uid}.service" not in parts:
         return None
     slices = [p for p in parts[parts.index(f"user@{uid}.service") + 1:] if p.endswith(".slice")]
-    return slices[-1] if slices and slices[0] not in STANDARD else None
+    return slices[-1].removeprefix("_") if slices and slices[0] not in STANDARD else None
 
 
 class Slice:
@@ -155,7 +157,8 @@ class Slice:
 
     def _holds(self, pid):
         try:
-            return f"/{self.name}/" in Path(f"/proc/{pid}/cgroup").read_text()
+            cgroup = "_" + self.name if self.name.startswith("_") else self.name
+            return f"/{cgroup}/" in Path(f"/proc/{pid}/cgroup").read_text()
         except OSError:
             return False
 
