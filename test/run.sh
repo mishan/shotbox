@@ -252,6 +252,11 @@ sys.exit(not (u['programs']['peak'] > 300 * 2**20 and u['session']['peak'] > 0
               and u['programs']['how'].split(',')[0] in ('cgroup', 'sampled')))" \
   && grep -q "^shotbox: used, over " "$tmp/err" && ok "--usage: a program's peak memory, and the session's own" \
   || fail "--usage: $(cat "$tmp/err" "$tmp/used.json")"
+# --usage's slice: under the one shotbox was started in, capped by it.
+set +e; python3 "$here/usage_test.py" > "$tmp/usage.log" 2>&1; st=$?; set -e
+cat "$tmp/usage.log"
+fails=$((fails + $(grep -c '^FAIL' "$tmp/usage.log" || true)))
+[ $st = 0 ] || grep -q "^FAIL" "$tmp/usage.log" || fail "usage_test.py: status $st"
 scratch=$("$sb" run -- sh -c 'echo $SHOTBOX_SCRATCH')
 [ ! -e "$scratch" ] && ok "the scratch dir is removed" || fail "left $scratch behind"
 set +e; "$sb" run -- sh -c 'exit 7'; st=$?; set -e
