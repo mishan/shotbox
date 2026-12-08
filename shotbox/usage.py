@@ -91,14 +91,15 @@ STANDARD = ("app.slice", "session.slice", "background.slice")
 
 def parent(cgroup, uid):
     """The slice of the user's systemd that a process is in, from its
-    /proc/PID/cgroup, `cgroup`; None where it's in none of its own, or in
-    one of its standard ones."""
+    /proc/PID/cgroup, `cgroup`; None where it's in none of its own, or
+    anywhere under one of its standard ones: those hold the desktop's
+    apps and terminals, not a launcher that caps what it starts."""
     path = next((line[3:] for line in cgroup.splitlines() if line.startswith("0::")), "")
     parts = path.split("/")
     if f"user@{uid}.service" not in parts:
         return None
     slices = [p for p in parts[parts.index(f"user@{uid}.service") + 1:] if p.endswith(".slice")]
-    return slices[-1] if slices and slices[-1] not in STANDARD else None
+    return slices[-1] if slices and slices[0] not in STANDARD else None
 
 
 class Slice:

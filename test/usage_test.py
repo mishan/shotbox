@@ -67,6 +67,8 @@ for cgroup, want, what in [
         (f"{user}/session.slice/vte-spawn-1.scope\n", None,
          "a terminal, in session.slice: top level"),
         (f"{user}/background.slice/x.service\n", None, "background.slice: top level"),
+        (f"{user}/app.slice/app-org.gnome.Terminal.slice/vte-spawn-1.scope\n", None,
+         "an app's own slice under app.slice: top level"),
         (f"{user}/init.scope\n", None, "the user manager's own scope: no slice, top level"),
         (f"0::/user.slice/user-{uid}.slice/session-4.scope\n", None,
          "an ssh login, not under the user manager: top level"),

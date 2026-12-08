@@ -715,10 +715,11 @@ them, or one left behind by a parent that's gone, which the user's
 systemd takes in. That's `sampled, resident`. Compare runs measured the same way.
 The programs' slice goes under the slice shotbox was started in, so that
 whatever started it caps them and is charged for them: a build job
-started with `systemd-run --user --slice=small.slice` say. Started in one
-of the user's systemd's own slices (`app.slice`, `session.slice`,
-`background.slice`, where a terminal or the MCP server usually runs), or
-outside it (an ssh login), it's a slice of shotbox's own. Started in a
+started with `systemd-run --user --slice=small.slice` say. Started
+anywhere under one of the user's systemd's own slices (`app.slice`,
+`session.slice`, `background.slice`, where a terminal, an app's own
+slice or the MCP server usually runs), or outside it (an ssh login),
+it's a slice of shotbox's own. Started in a
 capped user service, the service's caps aren't its programs': a slice
 can't go under a service.
 From Python, `Session(usage=True)` and its `usage()`; over MCP,

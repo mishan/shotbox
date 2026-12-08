@@ -8,8 +8,8 @@
   ends with what's typed in it, only its field's name, if it has one:
   what's typed can be anything.
 - With `--usage`, the programs' slice goes under the slice of the user's
-  systemd that shotbox was started in, other than its own `app.slice`,
-  `session.slice` and `background.slice`, so that whatever started
+  systemd that shotbox was started in, unless that is under its own
+  `app.slice`, `session.slice` or `background.slice`, so that whatever started
   shotbox there caps its programs and is charged for them; and so does
   what a session leaves finishing, a recording say. There it's named
   for that slice, `small-shotbox-NAME-programs.slice` under
