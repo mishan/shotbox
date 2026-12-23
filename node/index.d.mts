@@ -16,3 +16,4 @@ export { layout, type Finding, type Ignore, type Kind, type Layout, type LayoutO
 export { mutated } from './mutate.mjs';
 export { sealed, type Seal, type SealOptions } from './sealed.mjs';
 export { serve } from './serve.mjs';
+export { sweep, type Fault, type Sweep, type SweepOptions, type SweepPage, type SweepView } from './sweep.mjs';

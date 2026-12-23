@@ -404,9 +404,9 @@ test('layout: without axe-core it says contrast wasn\'t measured, and refuses to
     }
 });
 
-test('layout: a CommonJS project can require() it', { skip: !process.features.require_module && 'this Node can\'t' }, () =>
+test('layout and sweep: a CommonJS project can require() them', { skip: !process.features.require_module && 'this Node can\'t' }, () =>
 {
-    assert.equal(typeof createRequire(import.meta.url)('../node/layout.mjs').layout, 'function');
+    assert.equal(typeof createRequire(import.meta.url)('../node/sweep.mjs').sweep, 'function');
 });
 
 test('layout: pages that take a name it needs', { skip: why }, async () =>

@@ -46,6 +46,11 @@
   Each has a selector and a box, and what it couldn't tell is said. It
   changes nothing on the page. What's meant can be ignored by selector and
   kind, with a reason.
+- `sweep(context, pages)` in the Node package runs `layout` on each page at
+  each width, theme and text size and says each fault once, with a small
+  picture of it. It compares what should be the same from page to page, such
+  as a row's photo, and with a list saved at the last release only what's
+  new is left to look at.
 - `flicker --frames DIR` keeps the watch, each picture that changed and
   when, and `flicker --from DIR` looks at it again with no session or
   display: the same lines, warnings and exit status as live. In Python,

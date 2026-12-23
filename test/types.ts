@@ -17,9 +17,9 @@
 import { chromium } from 'playwright';
 
 import { accessible, checks, dress, film, frames, gif, launch, layout, mutated, pageErrors,
-         sealed, serve, steady, until } from 'shotbox';
+         sealed, serve, steady, sweep, until } from 'shotbox';
 import type { Checks, Dressing, Finding, GifOptions, Launched, Layout, Recorder, Reel,
-              Seal } from 'shotbox';
+              Seal, Sweep } from 'shotbox';
 import { serve as serveToo } from 'shotbox/serve';
 import { accessible as accessibleToo } from 'shotbox/a11y';
 import { checks as checksToo } from 'shotbox/check';
@@ -32,9 +32,10 @@ import { launch as launchToo } from 'shotbox/launch';
 import { layout as layoutToo } from 'shotbox/layout';
 import { mutated as mutatedToo } from 'shotbox/mutate';
 import { sealed as sealedToo } from 'shotbox/sealed';
+import { sweep as sweepToo } from 'shotbox/sweep';
 
 void [serveToo, accessibleToo, checksToo, dressToo, pageErrorsToo, filmToo, framesToo, gifToo,
-      launchToo, layoutToo, mutatedToo, sealedToo];
+      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo];
 
 const t: Checks = checks(process.stderr);
 const held: boolean = t.check(1 + 1 === 2, 'arithmetic');
@@ -65,6 +66,9 @@ const first: Finding | undefined = laid.findings[0];
 const where: number | undefined = first?.box?.x;
 await layout(page.mainFrame());
 
+const swept: Sweep = await sweep(context, [{ name: 'home', url: '/', open: (p, view) => p.click(`#w${view.width}`) }],
+                                 { widths: [320], themes: ['dark'], textSizes: [200], groups: { photo: 'img' }, known: 'k.json' });
+
 const options: GifOptions = { width: 840, fps: 8, from: reel.from, colors: 64,
                               dither: 'none' };
 const out: string = await gif(await reel.end(), 'demo.gif', options);
@@ -90,7 +94,7 @@ await browser.close();
 await seal.close();
 site.close();
 
-void [where, held, failed, home, errors, out, came, why, sofar];
+void [swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
 process.exitCode = t.done();
 
 /* And what it should refuse. */

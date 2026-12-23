@@ -5,7 +5,7 @@ pieces several projects had copied between them:
 
 ```js
 import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
-         dress, film, frames, steady, accessible, mutated } from 'shotbox';
+         dress, film, frames, steady, accessible, mutated, sweep } from 'shotbox';
 ```
 
 - `serve(dir, port = 0)`: a static server on localhost that serves ES
@@ -19,6 +19,8 @@ import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
 - `layout(page, { touch, kinds, ignore })`: what's cut off, covered, off
   the side, overlapping, too small, broken, squeezed, spilled or faint in the
   page as it stands: [Layout](#layout).
+- `sweep(context, pages, options)`: that for every page at every width, theme
+  and text size, against the last release's list: [Sweep](#sweep).
 - `launch(cmd, args)`: a program in its own process group, with `kill()`
   that reaches its children and `why()` that says how it ended and what it
   printed. `until(test, ms)` polls.
@@ -152,6 +154,55 @@ say, but not words on a picture, which have none. Axe takes a page with no
 background for white, even in a dark `color-scheme`, and doesn't reckon
 with a `filter`; `shotbox a11y contrast` measures the pixels. For names,
 roles, labels, `alt` and ARIA, use axe-core itself.
+
+## Sweep
+
+```js
+const { fresh, text } = await sweep(context, [
+    { name: 'home', url: '/' },
+    { name: 'menu', url: '/', open: (page) => page.click('#menu') },
+    { name: 'sign-in', url: '/login', context: guest },
+], {
+    widths: [320, 390, 768, 1280], themes: ['light', 'dark'], textSizes: [100, 200],
+    groups: { "a row's photo": '.row img' },
+    out: 'sweep', known: 'layout-known.json', save: process.argv.includes('--save'),
+});
+console.log(text);
+process.exitCode = fresh.length ? 1 : 0;
+```
+
+A CommonJS project, such as Playwright tests in TypeScript with no
+`"type": "module"`, imports it from `shotbox/sweep`.
+
+It loads each page in each combination, waits for fonts and for animations
+that end, calls `layout` at the top and at the end of the page (after
+`open`, only as it stands), and says each fault once, with its pages,
+widths, themes and text sizes. `textSizes` is the browser's own text size,
+in percent, which text in `rem` follows and text in `px` doesn't; it needs
+Chromium. `touch`, `kinds` and `ignore` are `layout`'s, and a page can have
+an `ignore` of its own; an ignore is a fault only where it ignored nothing
+on any page.
+
+**The same thing on each page.** `groups` names CSS selectors whose size,
+height, text size and gap to what comes next should be the same on every
+page at one width. A page where they differ among themselves is left out of
+that comparison, and so is the size of what has words in it. A difference
+is a fault of kind `differs`: `size 120 x 120 px on home; 48 x 48 px on
+pet`. A group that's on no page is a fault too.
+
+**Only what's new.** `known` is a JSON file with one line a fault and page.
+`fresh` has what isn't in it; the rest is a number in `text`. `save: true`
+writes it anew, which is for after a release, and goes in the repository.
+A fault keeps its line in another row of a list (but not in a `nav`), at
+another width and with other words, so one that spreads to another row or
+width isn't new. A difference has a line for each two pages, with what they
+measure, so one that grows is new. A page that answers with an error, goes
+to another address or whose `open` throws is always new (kind `page`), and
+while there is one `save` leaves the file as it was. Without the file, and
+without `save`, it throws.
+
+`out` gets `report.txt`, `report.json` and `crops`, a picture of each fault
+no bigger than 480 by 320. `notes` are `layout`'s, and never fail anything.
 
 `npm install --save-dev shotbox`. Its `package.json` is at the top of the
 repository, since npm installs from the top of a git repository and

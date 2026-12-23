@@ -17,7 +17,8 @@
     "./launch": "./node/launch.mjs",
     "./layout": "./node/layout.mjs",
     "./mutate": "./node/mutate.mjs",
-    "./sealed": "./node/sealed.mjs"
+    "./sealed": "./node/sealed.mjs",
+    "./sweep": "./node/sweep.mjs"
   },
   "bin": { "shotbox-serve": "node/serve.mjs" },
   "files": ["node"],

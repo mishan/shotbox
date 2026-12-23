@@ -16,3 +16,4 @@ export { layout } from './layout.mjs';
 export { mutated } from './mutate.mjs';
 export { sealed } from './sealed.mjs';
 export { serve } from './serve.mjs';
+export { sweep } from './sweep.mjs';
