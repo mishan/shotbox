@@ -25,6 +25,7 @@
     shotbox flicker [--window RE] [--crop G]        (inside a session) find what flickers
     shotbox pad press|stick|trigger|neutral ...     (inside a session) work a gamepad
     shotbox a11y tree|diff|lint|click|contrast|...  (inside a session) the accessible tree
+    shotbox check --window RE [-- COMMAND...]       its names, contrast and Tab order, together
     shotbox mcp [--allow FILE]                      sessions for an agent, over MCP (stdio)
     shotbox doctor                                  what's here of what each command needs
     shotbox --version                               which shotbox this is
@@ -60,6 +61,7 @@ import wave
 from pathlib import Path
 
 from . import __version__, a11y, color, kept, mcp, mutation, pad, sound, term, usage, x, xtest
+from . import check as checks
 from .screen import Screen, SessionError, drop_tree, hushed, mark_redacted, wheel
 from .session import NEEDS, Session, off_the_clock, unclocked
 
@@ -69,6 +71,12 @@ def scale(s):
     if not n > 0:
         raise argparse.ArgumentTypeError(f"more than 0, not {s}")
     return n
+
+
+def variable(s):
+    if "=" not in s:
+        raise argparse.ArgumentTypeError(f"NAME=VALUE, not {s}")
+    return s
 
 
 def seconds(s):
@@ -118,7 +126,7 @@ def session_options(p, display=True):
                    const="--system-bus is gone: the stand-in system bus is the default "
                          "now; --machine-bus for the machine's")
     g.add_argument("--seed", metavar="DIR", help="start the scratch home as a copy of DIR")
-    g.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
+    g.add_argument("--env", action="append", type=variable, default=[], metavar="NAME=VALUE",
                    help="set a variable inside (repeatable)")
     g.add_argument("--pass", dest="passthrough", action="append", default=[], metavar="NAME",
                    help="let a variable through from outside (repeatable)")
@@ -529,6 +537,68 @@ def inside(display=True):
     if getattr(playing, "checking", False):
         raise Checked
     return screen
+
+
+def cmd_check(argv):
+    opts, cmd = split(argv)
+    starts = "--" in argv
+    p = argparse.ArgumentParser(
+        prog="shotbox check", usage="shotbox check --window RE [options] [-- COMMAND...]",
+        description="Whether a window's controls have names, its text and icons contrast, "
+                    "and Tab goes round it, showing where it is: what a11y lint, contrast and "
+                    "tabwalk --visible find, in one report. With a COMMAND, of a session of "
+                    "its own; without, of the one it's run in, or --session's. Exits 0 with "
+                    "nothing wrong, 1 with a problem, 2 if something couldn't be checked.")
+    p.add_argument("--window", required=True, metavar="RE",
+                   help="the window to check (its title, a regex matched in full, or app=RE "
+                        "for its app id), waiting for it; it gets the focus")
+    p.add_argument("--skip", action="append", default=[], choices=checks.CHECKS,
+                   help="not this check (repeatable)")
+    p.add_argument("--known", metavar="FILE",
+                   help="problems that don't fail: a line each, `CHECK: RE`, under a # comment "
+                        "saying why; RE is found in its line as --ignore's is in a11y lint's")
+    p.add_argument("--edges", type=float, metavar="RATIO",
+                   help="contrast: also a button's or field's edge against what's round it, at "
+                        "least this (3 is WCAG's)")
+    p.add_argument("--key", default="Tab", metavar="CHORD", help="focus: the key to press (Tab)")
+    p.add_argument("--max", type=int, default=50, metavar="N",
+                   help="focus: at most this many presses (50)")
+    p.add_argument("--timeout", type=seconds, default=30, metavar="SECS",
+                   help="how long to wait for the window, and for a program to answer (30)")
+    p.add_argument("--json", action="store_true",
+                   help="as JSON, for scripts, with what's known and what wasn't measured; the "
+                        "exit status is the same")
+    # Only for a session it starts; said in --help either way.
+    if starts or {"-h", "--help"} & set(opts):
+        session_options(p)
+    a = p.parse_args(opts)
+    known = checks.known(a.known) if a.known else []
+
+    def look(screen):
+        return screen.check(a.window, a.skip, known, a.edges, a.key, a.max, a.timeout)
+    if not starts:
+        try:
+            screen = inside()
+        except SystemExit as e:
+            raise SessionError(str(e).removeprefix("shotbox: ")) from None
+        got = look(screen)
+    else:
+        cmd, a.a11y = command(cmd, p), True
+        with session(a) as s:
+            log = str(s.scratch / "command.log")
+            proc = s.spawn(cmd, log=log)
+            try:
+                s.until(*s.test("window", a.window), a.timeout, alive=proc)
+                # One always moving is checked as it moves.
+                with contextlib.suppress(SessionError):
+                    s.until(*s.test("stable", window=a.window), 5, alive=proc)
+                if proc.poll() is not None:
+                    raise SessionError(f"the program exited (status {proc.returncode})")
+            except SessionError as e:
+                raise SessionError(f"{e}\n--- {' '.join(cmd)} said ---\n{tail(log)}") from None
+            got = look(s)
+    print(checks.dumped(got) if a.json else "\n".join(checks.lines(got)))
+    return checks.status(got)
 
 
 def cmd_spawn(argv):
@@ -1282,7 +1352,7 @@ def play(script, screen, verbose=False, source=None, vars=None):
         except OSError as e:
             raise SessionError(f"can't read {source}: {e.strerror}") from None
     # a11y isn't one: it starts before it can be stopped to be checked.
-    played = [c for c in INSIDE if c not in ("a11y", "play")]
+    played = [c for c in INSIDE if c not in ("a11y", "check", "play")]
     env = {**screen.env, **(vars or {})}
     steps = []
     for n, line in enumerate(script.splitlines(), 1):
@@ -1752,13 +1822,13 @@ COMMANDS = {"run": cmd_run, "exec": cmd_exec, "shoot": cmd_shoot, "term": term.m
             "flicker": cmd_flicker, "pad": cmd_pad, "play": cmd_play,
             "a11y": a11y.main,
             "mcp": mcp.main,
-            "mutate": cmd_mutate,
+            "mutate": cmd_mutate, "check": cmd_check,
             "start": kept.main, "spawn": cmd_spawn, "stop": cmd_stop,
             "sessions": cmd_sessions, "doctor": cmd_doctor}
 
 # What --session puts inside a lasting session.
 INSIDE = ("wait", "capture", "record", "key", "type", "click", "move", "scroll", "drag", "park",
-          "focus", "pad", "a11y", "latency", "flicker", "play")
+          "focus", "pad", "a11y", "check", "latency", "flicker", "play")
 
 
 def main(argv=None):
@@ -1789,12 +1859,16 @@ def main(argv=None):
             if argv[0] not in INSIDE:
                 raise SessionError(f"--session is for the commands used inside a "
                                    f"session ({', '.join(INSIDE)}), not {argv[0]}")
+            if argv[0] == "check" and "--" in argv:
+                raise SessionError("check starts its COMMAND in a session of its own: spawn it "
+                                   "in --session's, then check without it")
             kept.enter(session)
             unclocked(os.environ)   # its env has the preload, for its programs
         return COMMANDS[argv[0]](argv[1:])
     except (SessionError, xtest.XError) as e:
         sys.stderr.write(f"shotbox: {hushed(str(e), os.environ)}\n")
-        return 1
+        # check's 1 is a problem in what it checked.
+        return 2 if argv[0] == "check" else 1
     except KeyboardInterrupt:
         return 130
 

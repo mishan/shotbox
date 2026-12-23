@@ -6,6 +6,58 @@ program does reaches your desktop's screen reader. `--a11y` gives the
 session a bus of its own instead, so what a screen reader would hear can
 be read, linted and walked, headless, in CI.
 
+## Everything at once
+
+`shotbox check --window RE -- COMMAND` starts a program in a session of
+its own and says, in one report, what the lint, contrast and Tab walk
+below find wrong in that window:
+
+```
+$ shotbox check --window Calculator -- gnome-calculator
+5 problems: 3 name, 1 contrast, 1 focus
+name      .../list[0]: focusable list with no name
+...
+focus     text "" [focusable, focused, editable]: focus not shown: 52 pixels changed, 360 needed
+9 not measured, 3 not reached
+```
+
+With no COMMAND, it checks a window of the session it's run in, which
+needs `--a11y`, as it is now: after a script has opened a dialog, say, or
+with `shotbox --session NAME check`. The window gets the focus, and the
+walk moves it. RE has to match one window: only one can be measured and
+walked at a time.
+
+- **It exits** 0 with nothing wrong, 1 with a problem, and 2 if a check
+  couldn't be done, or not wholly: a program that didn't answer or has
+  no accessible window, no text or icon that could be measured, a walk
+  that isn't round in `--max` presses. The rest is still said. `--json`
+  exits the same.
+- **What doesn't fail is counted** on the last line: what couldn't be
+  measured, what's behind a dialog, controls Tab didn't reach. `--json`
+  has each thing contrast didn't measure, and why.
+- **`--known FILE`** lists problems that don't fail, under a comment
+  saying why, which each needs:
+
+  ```
+  # Flat by design: it shows its edge as the pointer's on it.
+  contrast: ^button "Back".*: edge
+
+  # The toolkit names no scroll pane.
+  name: focusable scroll pane with no name
+  ```
+
+  Each is `name:`, `contrast:` or `focus:` and a regex, looked for in the
+  problem after the node's path or its line in the tree, as `--ignore`'s
+  is. `^button "Back"` leaves `toggle button "Back"` alone. (A button is
+  `push button` to a libatspi before 2.54.) A blank line ends what a
+  comment is over. One list can serve several programs or looks, so one
+  that matched nothing is only counted.
+- **`--skip name|contrast|focus`** leaves a check out; `--edges` is
+  contrast's, `--key` and `--max` the walk's.
+
+It checks one window as it's drawn: dark, light and high contrast are a
+run each (`--dark`, `--high-contrast`).
+
 ## Commands
 
 Inside a session with `--a11y`:
