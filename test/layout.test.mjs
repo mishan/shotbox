@@ -113,6 +113,8 @@ const PAGES = {
         ['a link leads to it', '<a href="#a" style="display:block;width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Arrivals on Wednesday night</a>'],
         ['given whole beside it', '<div style="width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Departures from Friday on</div><h3>Departures from Friday on</h3>'],
         ['a clamp beside its link', '<div><p style="width:120px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">A long story that goes on for more than the two lines it was given</p><a href="#b">Read on</a></div>'],
+        ['a scroller with nothing to scroll, in a box that cuts', '<div style="width:80px;overflow:hidden"><div style="width:300px;overflow:auto;white-space:nowrap"><b id="bad20">Words the outer box cuts</b></div></div>'],
+        ['the same, with enough to scroll', '<div style="width:80px;overflow:hidden"><div style="width:300px;overflow:auto;white-space:nowrap"><b>Words the inner box scrolls into sight</b><i style="display:inline-block;width:500px"></i></div></div>'],
         ['a scroller', '<div style="width:90px;overflow:auto;white-space:nowrap">Scroll along to read this</div>'],
         ['a carousel', '<div aria-roledescription="carousel" style="width:90px;overflow:hidden;white-space:nowrap">Slides moved by buttons</div>'],
         ['screen reader text', '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">Only said, not shown</span>'],
@@ -285,6 +287,7 @@ test('layout: outside: each page with one, and those that are right', { skip: wh
         ['a word too long', `<p id="bad1">${'long'.repeat(60)}</p>`, ['#bad1']],
         ['words of a block too wide, once', `<pre id="bad1">${'<b>long</b> <i>words</i> '.repeat(20)}</pre>`, ['#bad1']],
         ['cut off by a page that doesn\'t scroll', `<style>html { overflow-x: hidden }</style><p id="bad1" style="${words};left:600px">These words run off the side of it, and further</p>`, ['#bad1']],
+        ['the same, in a scroller with nothing to scroll', '<style>html { overflow-x: hidden }</style><div style="width:1200px;overflow:auto"><p id="bad1" style="margin-left:600px;width:300px;white-space:nowrap">These words run off the side of it</p></div>', ['#bad1']],
         ['off the side nothing scrolls to', `<p id="bad1" style="${words};left:-60px">These start before the page does</p>`, ['#bad1']],
         ['a dialog taller than the screen', '<div id="bad1" role="dialog" style="position:fixed;top:20px;left:0;width:300px;height:700px;background:#fff"><button style="margin-top:640px">OK</button></div>', ['#bad1']],
         ['right to left', '<script>document.dir = "rtl"</script><div id="bad1" style="width:900px">Wide</div>', ['#bad1']],
@@ -422,6 +425,18 @@ test('layout: pages that take a name it needs', { skip: why }, async () =>
     });
 });
 
+test('layout: what goes away between axe\'s look and its own is let go', { skip: why }, async () =>
+{
+    await on('<x-card></x-card>', async (page) =>
+    {
+        await page.evaluate(() => document.querySelector('x-card').attachShadow({ mode: 'open' }).setHTMLUnsafe('<p style="color:#bbb">Faint</p>'));
+        assert.deepEqual(brief((await layout(page)).findings), ['contrast body > x-card >> p']);
+
+        const gone = { evaluate: async (...a) => { const r = await page.evaluate(...a); await page.evaluate(() => document.querySelector('x-card')?.remove()); return r; } };
+        assert.deepEqual((await layout(gone)).findings, []);
+    });
+});
+
 test('layout: a drawing by itself, and a page of nothing', { skip: why }, async () =>
 {
     const page = await browser.newPage();
@@ -494,6 +509,16 @@ test('layout: touch sets the size, and past 24 px room round a target doesn\'t e
         assert.equal(findings.length, 1);
         assert.match(findings[0].detail, /by 32 px to press, under 44/);
     });
+    /* The window's edge is no room, but what's drawn past it can't be asked. */
+    const corner = 'all:unset;position:absolute;width:10px;height:10px;background:teal';
+    for (const at of ['left:0;top:0', 'right:0;bottom:0'])
+        await on(`<style>.more::after { content: ""; position: absolute; inset: -20px }</style><button aria-label="Go" style="${corner};${at}"></button>`, async (page) =>
+        {
+            assert.deepEqual((await layout(page, { touch: 44 })).findings.map((f) => f.detail), ['10 px by 10 px to press, under 44'], at);
+            await page.evaluate(() => { document.querySelector('button').className = 'more'; });
+            const { findings, notes } = await layout(page, { touch: 44, kinds: ['small'] });
+            assert.deepEqual([findings, notes.length], [[], 1], at);
+        }, { height: 600 });
 });
 
 test('layout: what passes under a bar isn\'t crowding what\'s on it', { skip: why }, async () =>
@@ -520,10 +545,12 @@ test('layout: a link is as big as the picture in it, out of view too', { skip: w
 test('layout: a name never has what\'s typed', { skip: why }, async () =>
 {
     await on(`<div contenteditable style="width:40px;overflow:hidden;white-space:nowrap">Secret plans</div>
-        <button style="width:900px"><b contenteditable>Secret words</b></button>`, async (page) =>
+        <button style="width:900px"><b contenteditable>Secret words</b></button>
+        <div contenteditable style="width:60px;overflow-wrap:anywhere">Secretrecoveryphrase</div>
+        <p contenteditable>{{Secret}}</p>`, async (page) =>
     {
         const { findings } = await layout(page);
-        assert.ok(findings.length >= 2);
+        assert.deepEqual(findings.map((f) => f.kind), ['outside', 'cut', 'cut']);
         assert.doesNotMatch(JSON.stringify(findings), /Secret/);
     });
 });

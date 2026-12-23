@@ -172,7 +172,12 @@ export async function sweep (context, pages, {
     if (!pages.length || each(pages, (p) => p.name).length !== pages.length)
         throw new TypeError(`sweep: pages need names of their own: ${pages.map((p) => p.name).join(', ')}`);
     pages.forEach((p) => checkIgnores([...ignore, ...p.ignore ?? []]));
-    if (textSizes.some((t) => t !== 100) && (context.browser()?.browserType().name() ?? 'chromium') !== 'chromium')
+    /* Nothing looked at would be nothing wrong, and saved as that. */
+    for (const [what, list] of Object.entries({ widths, themes, textSizes, kinds }))
+        if (list?.length === 0)
+            throw new TypeError(`sweep: ${what} is empty`);
+    if (textSizes.some((t) => t !== 100) && [context, ...pages.flatMap((p) => p.context ?? [])]
+        .some((c) => (c.browser()?.browserType().name() ?? 'chromium') !== 'chromium'))
         throw new TypeError('sweep: only Chromium lets a text size be set');
     /* A list that isn't there is a mistake, and not an empty one. */
     const before = new Set(known && !save ? JSON.parse(await fs.readFile(known, 'utf8')) : []);
@@ -189,7 +194,15 @@ export async function sweep (context, pages, {
     const tab = async (of) =>
     {
         const page = await of.newPage();
-        return { page, chrome: textSizes.some((t) => t !== 100) && await of.newCDPSession(page) };
+        try
+        {
+            return { page, chrome: textSizes.some((t) => t !== 100) && await of.newCDPSession(page) };
+        }
+        catch (e)
+        {
+            await page.close();
+            throw e;
+        }
     };
     const note = (map, view, finding, key = `${view.page}: ${anyRow(finding.id)}`) =>
     {
@@ -215,10 +228,13 @@ export async function sweep (context, pages, {
             const now = end ? (kinds ?? KINDS).filter((k) => k !== 'contrast') : kinds;
             const { findings, notes } = await layout(page, { touch, ignore: mine, kinds: now });
             const unused = new Set(findings.filter((f) => f.kind === 'ignore').map((f) => f.id));
-            for (const g of mine.filter(({ kind }) => !now || now.includes(kind)))
+            for (const [n, g] of mine.entries())
             {
-                const id = `ignore ${g.kind} ${g.selector}`;
-                idle.set(id, unused.has(id) && idle.get(id) !== null ? { view, finding: findings.find((f) => f.id === id) } : null);
+                if (now && !now.includes(g.kind))
+                    continue;
+                /* A page's own is unused if that page has no use for it. */
+                const id = `ignore ${g.kind} ${g.selector}`, own = n >= ignore.length, key = own ? `${view.page}: ${id}` : id;
+                idle.set(key, unused.has(id) && idle.get(key) !== null ? { view, own, finding: findings.find((f) => f.id === id) } : null);
             }
             for (const f of findings.filter((g) => g.kind !== 'ignore'))
             {
@@ -247,13 +263,16 @@ export async function sweep (context, pages, {
         /* From elsewhere, or an address with a # in it wouldn't load again. */
         await page.goto('about:blank');
         const answer = await page.goto(p.url);
+        let first = answer?.request();
+        while (first?.redirectedFrom())
+            first = first.redirectedFrom();
         if (answer && !answer.ok())
             throw new Error(`answered ${answer.status()}`);
         await settle(page);
         /* A sign-in page has none of the faults of the page asked for. */
-        const [asked, came] = [p.url, page.url()].map((u) => new URL(u, page.url()));
-        if (asked.pathname !== came.pathname || asked.hash && asked.hash !== came.hash)
-            throw new Error(`went to ${came.pathname}${came.hash}`);
+        const asked = new URL(first?.url() ?? page.url()), came = new URL(page.url()), hash = /#.*/.exec(p.url)?.[0];
+        if (asked.host !== came.host || asked.pathname !== came.pathname || hash && hash !== came.hash)
+            throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.hash}`);
         if (p.open)
         {
             await p.open(page, view);
@@ -281,10 +300,16 @@ export async function sweep (context, pages, {
         await Promise.all([...tabs.values()].map(({ page }) => page.close()));
     }
 
-    for (const { view, finding } of [...idle.values()].filter(Boolean))
-        note(faults, view, finding, finding.id);
+    /* What a page that wasn't looked at has, or has no more, nobody knows;
+       nor whether it's where an ignore or a group belongs. */
+    const blind = each([...faults.values()].filter((f) => f.kind === 'page').flatMap((f) => f.views), (v) => v.page);
+    const unknown = (key) => blind.some((p) => /^(ignore|group) /.test(key) || key.startsWith(`${p}: `)
+        || key.startsWith('differs: ') && [': ', ', '].some((c) => key.includes(`${c}${p} `)));
+    for (const [key, { view, own, finding }] of [...idle].filter(([, i]) => i))
+        if (own ? !blind.includes(view.page) : !blind.length)
+            note(faults, view, finding, key);
     for (const [name, selector] of Object.entries(groups))
-        if (!views.some((v) => v.groups[name]))
+        if (!blind.length && !views.some((v) => v.groups[name]))
             note(faults, views[0], { id: `group ${name}`, kind: 'ignore', selector, name, box: null, detail: 'a group nothing on any page is in' }, `group ${name}`);
 
     /* One line for what's on many pages, such as a footer. */
@@ -296,20 +321,20 @@ export async function sweep (context, pages, {
     });
     const wrong = merged(faults), notes = merged(unsure);
     const list = [...wrong, ...differences(views, groups).map(({ views: v, ...f }) => ({ ...f, pages: each(v, (w) => w.page), where: where(v, views), crop: null }))];
-    const keys = new Set(list.flatMap((f) => f.keys)), blind = list.some((f) => f.kind === 'page');
+    const keys = new Set(list.flatMap((f) => f.keys));
     /* A list made while a page was down would lose what's known of it. */
-    if (known && save && !blind)
+    if (known && save && !blind.length)
         await fs.writeFile(known, `${JSON.stringify([...keys].sort(), null, 1)}\n`);
     /* A page that couldn't be looked at is never an old story. */
     const fresh = list.filter((f) => f.kind === 'page' || !save && f.keys.some((k) => !before.has(k)));
-    const gone = [...before].filter((k) => !keys.has(k));
+    const gone = [...before].filter((k) => !keys.has(k) && !unknown(k));
 
     const ms = Date.now() - start;
     const lines = (f) => [`  ${f.kind}: ${f.name && `"${f.name}": `}${f.detail}`, `      ${f.pages.join(', ')}; ${f.where}`,
                           `      ${f.selector}`, ...f.crop ? [`      ${f.crop}`] : []];
     const text = [
         `${fresh.length} new, ${list.length - fresh.length} known, ${gone.length} gone; ${views.length} views of ${pages.length} pages in ${Math.round(ms / 1000)} s`,
-        ...known && save ? [blind ? `${known} not saved: a page couldn't be looked at` : `saved in ${known}`] : [],
+        ...known && save ? [blind.length ? `${known} not saved: a page couldn't be looked at` : `saved in ${known}`] : [],
         ...fresh.flatMap(lines),
         ...notes.length ? [`${notes.length} it can't tell, which fail nothing:`, ...notes.flatMap(lines)] : [],
     ].join('\n');

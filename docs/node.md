@@ -108,7 +108,8 @@ across`), and the selectors, so
 the same fault has the same one at another width and in another run, as
 long as the page's elements are the same; `selector` is Playwright's
 (`>>` goes into a shadow root); `box` is in the viewport, as
-`boundingBox()` is. `name` never has what's typed in a field.
+`boundingBox()` is. Neither `name`
+nor `detail` ever has what's typed in a field.
 
 | Kind | What it finds | What it lets be |
 |---|---|---|
@@ -181,7 +182,7 @@ widths, themes and text sizes. `textSizes` is the browser's own text size,
 in percent, which text in `rem` follows and text in `px` doesn't; it needs
 Chromium. `touch`, `kinds` and `ignore` are `layout`'s, and a page can have
 an `ignore` of its own; an ignore is a fault only where it ignored nothing
-on any page.
+on any page, and a page's own, nothing on that page.
 
 **The same thing on each page.** `groups` names CSS selectors whose size,
 height, text size and gap to what comes next should be the same on every
@@ -198,7 +199,8 @@ another width and with other words, so one that spreads to another row or
 width isn't new. A difference has a line for each two pages, with what they
 measure, so one that grows is new. A page that answers with an error, goes
 to another address or whose `open` throws is always new (kind `page`), and
-while there is one `save` leaves the file as it was. Without the file, and
+while there is one `save` leaves the file as it was and nothing of that
+page is counted as gone. Without the file, and
 without `save`, it throws.
 
 `out` gets `report.txt`, `report.json` and `crops`, a picture of each fault

@@ -40,6 +40,7 @@ export interface Finding
     name: string;
     /** In the viewport, in CSS pixels; null for an ignore. */
     box: { x: number; y: number; width: number; height: number } | null;
+    /** Never what's typed in a field either. */
     detail: string;
     /** The other element's selector, where there are two. */
     by?: string;

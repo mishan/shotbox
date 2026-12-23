@@ -208,6 +208,15 @@ test('sweep: refuses what can\'t work before it loads a page', { skip: why }, as
     await assert.rejects(over({ a: '<p>Fine</p>', get b () { asked++; return ''; } }, { widths: [400] }, { a: bad, b: {} }), /needs a reason/);
     assert.equal(asked, 0);
     await assert.rejects(sweep({ browser: () => ({ browserType: () => ({ name: () => 'firefox' }) }) }, [{ name: 'a', url: '/' }], { textSizes: [200] }), /only Chromium/);
+
+    const fox = { browser: () => ({ browserType: () => ({ name: () => 'firefox' }) }) };
+    await assert.rejects(over({ a: '<p>Fine</p>' }, { textSizes: [200] }, { a: { context: fox } }), /only Chromium/);
+
+    const known = path.join(dir, 'kept.json');
+    await fs.writeFile(known, '["a: cut"]');
+    for (const none of ['widths', 'themes', 'textSizes', 'kinds'])
+        await assert.rejects(over({ a: CUT }, { known, save: true, [none]: [] }), new RegExp(`${none} is empty`));
+    assert.equal(await fs.readFile(known, 'utf8'), '["a: cut"]');
 });
 
 test('sweep: taking crops changes nothing else', { skip: why }, async () =>
@@ -235,6 +244,26 @@ test('sweep: a page that can\'t be looked at is always new', { skip: why }, asyn
         [['page', 'gone', '/gone: answered 500'], ['page', 'moved', '/moved: went to /fine'], ['page', 'shut', '/shut: no menu']]);
 });
 
+test('sweep: goes by the address asked for, and not by where it came', { skip: why }, async () =>
+{
+    const { faults } = await over({ 'in/here': '<p>Fine</p>', away: '<script>if (location.host === "site.test") location.replace("http://login.test/away")</script>' },
+        { widths: [400] }, { 'in/here': { url: 'in/here' } });
+    assert.deepEqual(faults.map((f) => f.detail), ['/away: went to http://login.test/away']);
+});
+
+test('sweep: a page that wasn\'t looked at says nothing of what it had', { skip: why }, async () =>
+{
+    const known = path.join(dir, 'silent.json');
+    const ignore = [{ selector: 'div', kind: 'cut', reason: 'it scrolls by' }];
+    const options = { widths: [400], known, groups: { photo: '.photo', words: '.words', old: '.old' } };
+    const site = { a: `${photo(48)}<p>Hello undefined</p>`, b: `${photo(120)}<p>Total NaN</p><b class="words">Words</b>${CUT}`, c: photo(90) };
+
+    await over(site, { ...options, save: true });
+    const { fresh, gone } = await over({ a: '<p>Fine</p>', b: { status: 500, body: '' }, c: photo(90) }, { ...options, ignore });
+    assert.deepEqual(fresh.map((f) => f.kind), ['page']);
+    assert.deepEqual(gone, ['a: broken undefined body > p', 'differs: photo: size: a 48 x 48, c 90 x 90']);
+});
+
 test('sweep: at the browser\'s larger text, and with a menu open', { skip: why }, async () =>
 {
     const { faults } = await over({
@@ -260,6 +289,11 @@ test('sweep: a page seen by somebody else', { skip: why }, async () =>
                                   { theirs: { context: guest, url: 'http://site.test/theirs' } });
     assert.deepEqual(brief(faults), ['cut theirs 400 px']);
     assert.equal(guest.pages().length, 0);
+
+    guest.newCDPSession = async () => { throw new Error('no session'); };
+    const { faults: [shut] } = await over({ a: '<p>Fine</p>' }, { widths: [400, 500], textSizes: [200] }, { a: { context: guest } });
+    assert.match(shut.detail, /no session/);
+    assert.equal(guest.pages().length, 0);
     await guest.close();
 });
 
@@ -270,6 +304,11 @@ test('sweep: an ignore or a group that nothing anywhere is in is a fault', { ski
     const { faults } = await over({ a: `${CUT}<p style="height:2000px">Long</p>`, b: '<p>Fine</p>' }, { widths: [400], ignore, groups: { none: '.none', words: 'div' } });
 
     assert.deepEqual(faults.map((f) => f.id), ['ignore cut .old', 'ignore contrast p', 'group none']);
+
+    /* A page's own is for that page, whatever the same one does on another. */
+    const own = { ignore: [ignore[0]] };
+    const each = await over({ a: '<p>Fine</p>', b: CUT }, { widths: [400] }, { a: own, b: own });
+    assert.deepEqual(each.faults.map((f) => [f.id, f.pages]), [['ignore cut div', ['a']]]);
 });
 
 test('sweep: what it isn\'t sure of is told and fails nothing', { skip: why }, async () =>

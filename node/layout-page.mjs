@@ -123,6 +123,7 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
     const said = (s) => { s = s.replace(/\s+/g, ' ').trim(); return s.length > 40 ? `${s.slice(0, 39).trim()}...` : s; };
     /* Never what's typed in a field, which can be anything. */
     const typed = (el) => el.isContentEditable || is(el, 'textarea, select') || el.querySelector('[contenteditable]');
+    const quoted = (el, words) => el.isContentEditable ? 'a word' : `"${words}"`;
     const name = (el) => said(el.getAttribute('aria-label') || el.getAttribute('alt')
         || (typed(el) ? '' : el.textContent)
         || (is(el, 'input[type=submit], input[type=button], input[type=reset]') ? el.value : '') || el.getAttribute('title')
@@ -223,13 +224,15 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
         const x = ox === 'visible' ? {} : { l: pad.l, r: pad.r };
         const y = oy === 'visible' ? {} : { t: pad.t, b: pad.b };
         const free = (o) => moves || o === 'auto' || o === 'scroll';
-        const hard = meet({ ...clip.hard, ...(free(ox) && { l: -FAR, r: FAR }),
-                            ...(free(oy) && { t: -FAR, b: FAR }) },
+        /* As far as it scrolls, what's round it doesn't cut what's in it. */
+        const range = (o, whole, seen) => moves ? FAR : free(o) ? whole - seen : 0;
+        const dx = range(ox, el.scrollWidth, el.clientWidth), dy = range(oy, el.scrollHeight, el.clientHeight);
+        const hard = meet({ l: clip.hard.l - dx, r: clip.hard.r + dx, t: clip.hard.t - dy, b: clip.hard.b + dy },
                           { ...ALL, ...(!free(ox) && x), ...(!free(oy) && y) });
 
         return { ...clip, hard, shown: meet(clip.shown, { ...ALL, ...x, ...y }),
                  by: free(ox) && free(oy) ? clip.by : el,
-                 scrolls: free(ox) || free(oy) ? [...clip.scrolls, el] : clip.scrolls };
+                 scrolls: dx > 0 || dy > 0 ? [...clip.scrolls, el] : clip.scrolls };
     };
 
     const unseen = (s, r) =>
@@ -525,7 +528,7 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
     }
     for (const [block, { item }, word] of words)
         if (!told.has(`squeezed ${selector(block)}`))
-            add('cut', item.el, item.r, `"${word}" is broken in two`, { how: 'word' });
+            add('cut', item.el, item.r, `${quoted(item.el, word)} is broken in two`, { how: 'word' });
     /* A name goes on where its link leads; a price is read here or not at all. */
     const amount = (words) => /^[^\p{L}\p{M}]*[\p{L}\p{M}]{0,4}[^\p{L}\p{M}]*$/u.test(words) && /\d/.test(words);
     /* Nor does a button say more than its own words, unless it holds others too. */
@@ -839,7 +842,7 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
             {
                 const h = topAt(x + dx * n, y + dy * n);
                 if (!h)
-                    return FAR;
+                    return n - 0.5;
                 if (!works(h, c.el))
                     /* Behind a bar only for now, it's as big as its box. */
                     return !under(c.el, h) && (passing(h) || clears(c, c.r, h, box(h.getBoundingClientRect())))
@@ -886,8 +889,9 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
             && !clears(c, c.r, o.el, o.r) && !clears(o, o.r, c.el, c.r)))
             continue;
         /* Out of view, what a pseudo-element adds to it can't be asked. */
-        const more = !inView && ['::before', '::after'].some((p) => pseudo(c.el, p)?.position === 'absolute');
-        add('small', c.el, c.r, more ? 'may be too small to press: out of view, its ::before or ::after not measured'
+        const near = { l: c.r.l - half, t: c.r.t - half, r: c.r.r + half, b: c.r.b + half };
+        const more = !(inView && holds(view, near)) && ['::before', '::after'].some((p) => pseudo(c.el, p)?.position === 'absolute');
+        add('small', c.el, c.r, more ? 'may be too small to press: out of view or at its edge, its ::before or ::after not measured'
             : `${px(w < touch ? w : Math.max(w, wide(b)))} by ${px(h < touch ? h : Math.max(h, high(b)))} to press, under ${touch}`, { unsure: more });
     }
 
@@ -912,7 +916,7 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
     };
     for (const t of text)
     {
-        const m = !t.gone && !closest(t.item.el, 'code, pre, kbd, samp, tt, var') && junk(t.text, blockOf(t.item.el));
+        const m = !t.gone && !t.item.el.isContentEditable && !closest(t.item.el, 'code, pre, kbd, samp, tt, var') && junk(t.text, blockOf(t.item.el));
         if (m)
             add('broken', t.item.el, t.item.r, `says "${m}"`, { how: /^\{/.test(m) ? 'template' : m });
     }
@@ -944,8 +948,9 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
 
     for (const { target, detail, unsure } of pale)
     {
-        /* A list within the list goes down through shadow roots. */
-        const el = [target[0]].flat().reduce((home, s) => (home.shadowRoot ?? home).querySelector(s), document);
+        /* A list within the list goes down through shadow roots, which may
+           have gone since axe looked. */
+        const el = [target[0]].flat().reduce((home, s) => (home?.shadowRoot ?? home)?.querySelector(s), document);
         if (el && at.has(el) && live(at.get(el)))
             add('contrast', el, at.get(el).r, detail, { unsure });
     }

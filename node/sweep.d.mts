@@ -67,7 +67,7 @@ export interface Sweep
     faults: Fault[];
     /** Those not in `known`: all of them without it. */
     fresh: Fault[];
-    /** Those only in `known`. */
+    /** Those only in `known`, but for a page that couldn't be looked at. */
     gone: string[];
     /** What it can't tell. */
     notes: Fault[];
