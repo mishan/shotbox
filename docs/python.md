@@ -83,7 +83,8 @@ with shotbox.Session(size=(1600, 1000), failed="out/chat-failed.png") as s:
   doesn't show; with `reach_all`, on what it never reaches; with
   `document`, only the web page's, as `--document`); `check(window, skip=(),
   known=(), edges=None, key="Tab", most=50, timeout=10)`, `a11y_lint`,
-  `contrast` and a `visible` walk in one dict, as `shotbox check` has it; `a11y_lint(window=None,
+  `contrast` and a `visible` walk in one dict, as `shotbox check` has it,
+  its bounds on the screen, not in `window`; `a11y_lint(window=None,
   ignore=())`, the nodes with a `problem` (one in a web page with its
   `dom` and `text`: [Web nodes](accessibility.md#web-nodes));
   `contrast(window=None,

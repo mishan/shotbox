@@ -8,6 +8,7 @@ import sys
 from . import color
 from .a11y import Node, ignored, placed, unseen, walk_end
 from .screen import SessionError
+from .xtest import XError
 
 CHECKS = ("name", "contrast", "focus")
 
@@ -88,7 +89,7 @@ def check(screen, window, skip=(), knowns=(), edges=None, key="Tab", most=50, ti
             screen.focus_window(window)
             walk = ask("focus", "tabwalk", "--visible", f"--key={key}", f"--max={most}",
                        timeout=90 + timeout + most * 5)
-        except SessionError as e:   # it has closed
+        except (SessionError, XError) as e:   # it has closed
             unchecked["focus"] = str(e)
     if walk:
         end, stops = walk["end"], {}

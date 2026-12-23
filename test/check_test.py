@@ -5,6 +5,7 @@ test/check_test.py SHOTBOX, with GTK 4 and an accessibility bus."""
 
 import contextlib
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here.parent))
+from shotbox import __main__ as cli, xtest  # noqa: E402
 from shotbox.check import known  # noqa: E402
 from shotbox.screen import Screen, SessionError  # noqa: E402
 from shotbox.session import Session  # noqa: E402
@@ -145,14 +147,36 @@ try:
     with Session(a11y=True) as s:
         s.spawn([app, "faint"])
 
-        def closed(self, name):
-            raise SessionError("no window")
-        Screen.focus_window = closed
-        got = s.check("a11y-test", skip=["contrast"])
+        for error in SessionError("no window"), xtest.XError("BadWindow"):
+            def closed(self, name, error=error):
+                raise error
+            Screen.focus_window = closed
+            got = s.check("a11y-test", skip=["contrast"])
+            ok(kinds(got["problems"]) == ["name"] * 3 and got["unchecked"] == {"focus": str(error)},
+               f"a window gone before the walk ({error}): what was found first is kept", got)
 finally:
     Screen.focus_window = real
-ok(kinds(got["problems"]) == ["name"] * 3 and got["unchecked"] == {"focus": "no window"},
-   "a window gone before the walk: what was found first is kept", got)
+
+# A contrast check that dies as it writes its answer, a toolkit's warning last.
+real, dies = cli.self_command, """
+[ "$2" = contrast ] || exec "$0" "$@"
+printf '{"problems": ['
+printf 'shotbox: it broke\\nGtk-WARNING: noise\\n' >&2
+exit 1
+"""
+wrap = Path(tmp.name) / "wrap"
+try:
+    with Session(a11y=True) as s:
+        s.spawn([app, "faint"])
+        cmd = real()
+        wrap.write_text("#!/bin/sh\n" + dies.replace('"$0"', shlex.join(cmd)))
+        wrap.chmod(0o755)
+        cli.self_command = lambda: [str(wrap)]
+        got = s.check("a11y-test", skip=["focus"])
+        ok(kinds(got["problems"]) == ["name"] * 3 and got["unchecked"] == {"contrast": "it broke"},
+           "a check that dies part way: why, and what the others found", got)
+finally:
+    cli.self_command = real
 
 two = """
 import gi

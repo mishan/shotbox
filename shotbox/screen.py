@@ -640,7 +640,7 @@ class Screen:
         exits, saying it gave up waiting for `what`."""
         got, why = self._a11y_partial(*args, timeout=timeout, notes=notes, alive=alive, what=what)
         if why:
-            self.fail(why)
+            self.fail(why.removeprefix("shotbox: "))
         return got
 
     def _a11y_partial(self, *args, timeout=90, notes=False, alive=None, what=None):
@@ -679,9 +679,14 @@ class Screen:
                     notes(line)
                 else:
                     sys.stderr.write(f"{line}\n")
-        why = proc.returncode and (err.strip().removeprefix("shotbox: ")
-                                   or f"shotbox a11y {args[0]} failed")
-        return json.loads(out) if out.strip() else None, why or None
+        why = proc.returncode and (err.strip() or f"shotbox a11y {args[0]} failed")
+        try:
+            got = json.loads(out) if out.strip() else None
+        except ValueError:
+            if not why:
+                raise
+            got = None   # it died as it wrote it
+        return got, why or None
 
     def _windowed(self, nodes, window, at=None):
         """`nodes` with their bounds in `window`'s x,y (its corner `at` on the
