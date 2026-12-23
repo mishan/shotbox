@@ -38,6 +38,14 @@
   in a field, which that search reads, is in `fields.json` alone.
 - `a11y contrast` takes a role by libatspi's name for it too, so on an
   older libatspi a toolkit's own switch is left out as a switch is.
+- `layout(page)` in the Node package measures a page in Playwright as it
+  stands and returns what's wrong with its layout: text and pictures cut
+  off, controls and text covered, what's past the page's sides, overlaps,
+  small touch targets, broken pictures and values, squeezed columns, and
+  what spills from its card, and, with axe-core installed, low contrast.
+  Each has a selector and a box, and what it couldn't tell is said. It
+  changes nothing on the page. What's meant can be ignored by selector and
+  kind, with a reason.
 - `flicker --frames DIR` keeps the watch, each picture that changed and
   when, and `flicker --from DIR` looks at it again with no session or
   display: the same lines, warnings and exit status as live. In Python,

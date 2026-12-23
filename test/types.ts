@@ -16,9 +16,9 @@
 
 import { chromium } from 'playwright';
 
-import { accessible, checks, dress, film, frames, gif, launch, mutated, pageErrors, sealed,
-         serve, steady, until } from 'shotbox';
-import type { Checks, Dressing, GifOptions, Launched, Recorder, Reel,
+import { accessible, checks, dress, film, frames, gif, launch, layout, mutated, pageErrors,
+         sealed, serve, steady, until } from 'shotbox';
+import type { Checks, Dressing, Finding, GifOptions, Launched, Layout, Recorder, Reel,
               Seal } from 'shotbox';
 import { serve as serveToo } from 'shotbox/serve';
 import { accessible as accessibleToo } from 'shotbox/a11y';
@@ -29,11 +29,12 @@ import { film as filmToo } from 'shotbox/film';
 import { frames as framesToo } from 'shotbox/frames';
 import { gif as gifToo } from 'shotbox/gif';
 import { launch as launchToo } from 'shotbox/launch';
+import { layout as layoutToo } from 'shotbox/layout';
 import { mutated as mutatedToo } from 'shotbox/mutate';
 import { sealed as sealedToo } from 'shotbox/sealed';
 
 void [serveToo, accessibleToo, checksToo, dressToo, pageErrorsToo, filmToo, framesToo, gifToo,
-      launchToo, mutatedToo, sealedToo];
+      launchToo, layoutToo, mutatedToo, sealedToo];
 
 const t: Checks = checks(process.stderr);
 const held: boolean = t.check(1 + 1 === 2, 'arithmetic');
@@ -57,6 +58,12 @@ await page.goto(`http://127.0.0.1:${port}/`);
 reel.start();
 await dressing.caption('Alt  Enter');
 await dressing.remove();
+
+const laid: Layout = await layout(page, { touch: 44, kinds: ['cut', 'small'],
+                                          ignore: [{ selector: '.ticker', kind: 'cut', reason: 'it scrolls' }] });
+const first: Finding | undefined = laid.findings[0];
+const where: number | undefined = first?.box?.x;
+await layout(page.mainFrame());
 
 const options: GifOptions = { width: 840, fps: 8, from: reel.from, colors: 64,
                               dither: 'none' };
@@ -83,13 +90,15 @@ await browser.close();
 await seal.close();
 site.close();
 
-void [held, failed, home, errors, out, came, why, sofar];
+void [where, held, failed, home, errors, out, came, why, sofar];
 process.exitCode = t.done();
 
 /* And what it should refuse. */
 
 // @ts-expect-error: the palette is a number of colors
 void gif('a.webm', 'a.gif', { colors: '64' });
+// @ts-expect-error: an ignore says why
+void layout(page, { ignore: [{ selector: '.a', kind: 'cut' }] });
 // @ts-expect-error: film() takes a page, not a context
 void film(context);
 // @ts-expect-error: a seal's env is set once
