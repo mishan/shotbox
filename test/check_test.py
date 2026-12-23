@@ -97,12 +97,13 @@ ok(st == 1 and kinds(got["problems"]) == FOUND[:4] and got["skipped"] == ["focus
    and got["unused"] == ["name: Faint words"],
    "known in one check isn't in another; one skipped isn't looked at, nor its known unused", (st, got, err))
 
-listed.write_text("# Why.\nfocus: ^stuck in a text view")
+listed.write_text("# Why.\nfocus: ^text .*: stuck in a text view")
 only = ("--skip", "name", "--skip", "contrast", "--known", str(listed))
 st, got, err = check(*only[:4], cmd=(app, "trap"))
-ok(st == 1 and [n["problem"][:5] for n in got["problems"]] == ["stuck"], "a trap is a problem", (st, got, err))
+ok(st == 1 and [(n.get("role"), n["problem"][:5]) for n in got["problems"]] == [("text", "stuck")],
+   "a trap is a problem, of the control it's in", (st, got, err))
 st, got, err = check(*only, cmd=(app, "trap"))
-ok(st == 0 and kinds(got["known"]) == ["focus"], "a trap can be known", (st, got, err))
+ok(st == 0 and kinds(got["known"]) == ["focus"], "a trap can be known, by its control", (st, got, err))
 st, got, err = check("--skip", "name", "--skip", "contrast", cmd=(app, "one"))
 ok(st == 0 and got["counts"]["not measured"] == 1,
    "the one control there is never loses the focus: not measured, not a failure", (st, got, err))
@@ -204,6 +205,8 @@ st, got, err = check("--skip", "name", "--skip", "contrast", "--skip", "focus")
 ok(st == 2 and "all of it" in err, "everything skipped: 2", (st, err))
 st, out, err = run("exec", "--", sys.executable, sb, "check", "--window", "x")
 ok(st == 2 and "no display" in err, "a session with no display: 2", (st, err))
+st, out, err = run("check", "--window", "x", "--env", "FOO", "--", "true")
+ok(st == 2 and "NAME=VALUE" in err, "a bad --env: 2", (st, err))
 st, out, err = run("check", "--window", "x")
 ok(st == 2 and "only works inside" in err, "no COMMAND and no session: 2", (st, err))
 

@@ -73,6 +73,12 @@ def scale(s):
     return n
 
 
+def variable(s):
+    if "=" not in s:
+        raise argparse.ArgumentTypeError(f"NAME=VALUE, not {s}")
+    return s
+
+
 def seconds(s):
     n = float(s)
     if not (math.isfinite(n) and 0 <= n <= 86400):
@@ -120,7 +126,7 @@ def session_options(p, display=True):
                    const="--system-bus is gone: the stand-in system bus is the default "
                          "now; --machine-bus for the machine's")
     g.add_argument("--seed", metavar="DIR", help="start the scratch home as a copy of DIR")
-    g.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
+    g.add_argument("--env", action="append", type=variable, default=[], metavar="NAME=VALUE",
                    help="set a variable inside (repeatable)")
     g.add_argument("--pass", dest="passthrough", action="append", default=[], metavar="NAME",
                    help="let a variable through from outside (repeatable)")

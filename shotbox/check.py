@@ -106,7 +106,7 @@ def check(screen, window, skip=(), knowns=(), edges=None, key="Tab", most=50, ti
         if end in ("unfocused", "max"):
             unchecked["focus"] = said
         elif end != "cycle":
-            found("focus", None, said)
+            found("focus", walk["focus"][-1] if walk["focus"] else walk["began"], said)
         # The one thing in a window that takes the focus never loses it, so
         # nothing changes to measure.
         elif len(stops) > 1 and blind == len(stops):
