@@ -641,6 +641,11 @@ In a session with `--a11y`: [Accessibility](accessibility.md#commands),
 and for `a11y speak`, what Orca says as the focus moves, [What a screen
 reader says](accessibility.md#what-a-screen-reader-says).
 
+## check
+
+`shotbox check --window RE [-- COMMAND...]`: names, contrast and the Tab
+order, in one report: [accessibility](accessibility.md#everything-at-once).
+
 ## pad
 
 In a session with `--gamepads N`: [Gamepads](gamepads.md).

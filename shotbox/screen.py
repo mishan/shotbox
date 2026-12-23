@@ -638,6 +638,14 @@ class Screen:
         says on stderr as shotbox is given to that, but for the error it
         fails with. With `alive` (a process), it fails as soon as that
         exits, saying it gave up waiting for `what`."""
+        got, why = self._a11y_partial(*args, timeout=timeout, notes=notes, alive=alive, what=what)
+        if why:
+            self.fail(why)
+        return got
+
+    def _a11y_partial(self, *args, timeout=90, notes=False, alive=None, what=None):
+        """_a11y's answer, None if there's none, and why it failed, if it
+        did: a check can fail with some of its answer."""
         from .__main__ import self_command
         # Options as --name=VALUE, and a name after --: an agent's regex can
         # start with a dash.
@@ -653,14 +661,14 @@ class Screen:
                 if alive is not None and alive.poll() is not None:
                     proc.kill()
                     proc.communicate()
-                    self.fail(f"gave up waiting for {what}: the program exited "
-                              f"(status {alive.returncode})")
+                    return None, (f"gave up waiting for {what}: the program exited "
+                                  f"(status {alive.returncode})")
                 if _CANCEL.is_set() or time.monotonic() > end:
                     proc.kill()
                     proc.communicate()
                     if _CANCEL.is_set():
                         raise SessionError(f"shotbox a11y {args[0]}: cancelled") from None
-                    self.fail(f"shotbox a11y {args[0]} got no answer in {timeout}s")
+                    return None, f"shotbox a11y {args[0]} got no answer in {timeout}s"
         if notes:
             lines = err.splitlines()
             # Failing, its error is its last line.
@@ -671,9 +679,9 @@ class Screen:
                     notes(line)
                 else:
                     sys.stderr.write(f"{line}\n")
-        if proc.returncode:
-            self.fail(err.strip().removeprefix("shotbox: ") or f"shotbox a11y {args[0]} failed")
-        return json.loads(out)
+        why = proc.returncode and (err.strip().removeprefix("shotbox: ")
+                                   or f"shotbox a11y {args[0]} failed")
+        return json.loads(out) if out.strip() else None, why or None
 
     def _windowed(self, nodes, window, at=None):
         """`nodes` with their bounds in `window`'s x,y (its corner `at` on the
@@ -869,6 +877,22 @@ class Screen:
         if reach_all and got["unreached"]:
             self.fail(f"{key} never reaches " + "; ".join(Node(n).line() for n in got["unreached"]))
         return seen
+
+    def check(self, window, skip=(), known=(), edges=None, key="Tab", most=50, timeout=10):
+        """What a11y_lint, contrast (with `edges`) and tab_walk (`visible`,
+        by `key`, `most` presses) find wrong in `window`, which gets the
+        focus, together: a dict of `problems`, nodes each with its `check`
+        ("name", "contrast" or "focus"), `problem`, and bounds on the
+        screen; those of them `known`,
+        a list of (check, regex, why), leaves out, each with `why_known`;
+        `notes`, what contrast didn't measure; `unchecked`, a check that
+        couldn't be done, or not wholly, and why; `skipped`, those in
+        `skip`; `counts` of what else there was; and `unused`, the known
+        that matched nothing. It fails only where there's no one window to
+        check: one with nothing wrong has neither `problems` nor
+        `unchecked`."""
+        from . import check
+        return check.check(self, window, skip, known, edges, key, most, timeout)
 
     def speak(self, keys=None, window=None, most=50):
         """What Orca, a screen reader, says as keys move the focus: with

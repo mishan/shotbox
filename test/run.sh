@@ -119,7 +119,7 @@ PY
 out=$(DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 SSH_AUTH_SOCK=/nope SECRET=x \
   "$sb" run -- sh -c 'echo "D=$DISPLAY W=${WAYLAND_DISPLAY-} S=${SSH_AUTH_SOCK-} X=${SECRET-} H=$HOME"')
 case $out in
-  *"W= S= X= H=/tmp/shotbox-"*) ok "the environment is rebuilt, not inherited" ;;
+  *"W= S= X= H=${TMPDIR:-/tmp}/shotbox-"*) ok "the environment is rebuilt, not inherited" ;;
   *) fail "the environment leaked: $out" ;;
 esac
 case $out in D=:0*) fail "DISPLAY is ours" ;; *) ok "a display of its own" ;; esac
@@ -267,7 +267,7 @@ out=$(DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 SECRET=x \
 set +e; "$sb" exec -- sh -c 'exit 5'; st=$?; "$sb" exec --wayland -- true 2>/dev/null; st2=$?
 "$sb" exec -- "$sb" capture "$tmp/none.png" 2> "$tmp/err"; st3=$?; set -e
 case $out in
-  "D= W= X= H=/tmp/shotbox-"*) [ $st = 5 ] && [ $st2 = 2 ] && [ $st3 != 0 ] \
+  "D= W= X= H=${TMPDIR:-/tmp}/shotbox-"*) [ $st = 5 ] && [ $st2 = 2 ] && [ $st3 != 0 ] \
     && grep -q "this session has no display" "$tmp/err" \
     && "$sb" exec -- "$sb" wait file /etc/hostname --timeout 5 \
     && ok "exec: sealed with no display, its command's status; display options and commands refused, a file waited for" \
@@ -2513,6 +2513,10 @@ from gi.repository import Adw; sys.exit(Adw.get_minor_version() < 6)'; then
   set +e; "$sb" run -- "$sb" a11y tree 2> "$tmp/err"; st=$?; set -e
   [ $st != 0 ] && grep -q -- "--a11y" "$tmp/err" && ok "a11y: without --a11y, no tree, and says why" \
     || fail "a11y: no bus: $st"
+  set +e; python3 "$here/check_test.py" "$sb" > "$tmp/check.log" 2>&1; st=$?; set -e
+  cat "$tmp/check.log"
+  fails=$((fails + $(grep -c '^FAIL' "$tmp/check.log" || true)))
+  [ $st = 0 ] || grep -q "^FAIL" "$tmp/check.log" || fail "check_test.py: status $st"
   # shotbox mcp: the protocol, and its tools on a session like these.
   set +e; python3 "$here/mcp_test.py" "$sb" > "$tmp/mcp.log" 2>&1; st=$?; set -e
   grep -E '^(ok|FAIL) ' "$tmp/mcp.log" | sed 's/^\(....  \)/\1mcp: /'
