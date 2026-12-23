@@ -1014,11 +1014,17 @@ def toolkit(n):
         return ""
 
 
+def text_in(Atspi, acc):
+    # An entry in GTK 4 before 4.20 says "" for all of it (to -1), and to its
+    # count, a password as typed; its paragraph is what it draws.
+    return (Atspi.Text.get_text(acc, 0, -1) or Atspi.Text.get_string_at_offset(
+        acc, 0, Atspi.TextGranularity.PARAGRAPH).content)
+
+
 def contents(Atspi, n):
     # Not asked of what has none: GTK 3 logs a CRITICAL each time.
     try:
-        return (Atspi.Text.get_text(n._acc, 0, -1) if "Text" in n._acc.get_interfaces()
-                else None)
+        return text_in(Atspi, n._acc) if "Text" in n._acc.get_interfaces() else None
     except Exception:   # gone since
         return None
 
@@ -2621,7 +2627,7 @@ def contrast(window=None, text=4.5, graphics=3.0, edges=None, timeout=10, ignore
             got.append(o.name)
         if "editable" in o.states or o.role in named:
             try:
-                got.append(Atspi.Text.get_text(o._acc, 0, -1) or "")
+                got.append(text_in(Atspi, o._acc) or "")
             except Exception:   # no text, or gone since the walk
                 pass
         try:
