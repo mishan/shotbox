@@ -116,11 +116,11 @@ sys.exit(bool(bad))
 PY
 
 # The session: none of ours gets in, and it cleans up after itself.
-scratch=$(python3 -c "import tempfile; print(tempfile.gettempdir())")/shotbox-
+sessions=$(python3 -c "import tempfile; print(tempfile.gettempdir())")/shotbox-
 out=$(DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 SSH_AUTH_SOCK=/nope SECRET=x \
   "$sb" run -- sh -c 'echo "D=$DISPLAY W=${WAYLAND_DISPLAY-} S=${SSH_AUTH_SOCK-} X=${SECRET-} H=$HOME"')
 case $out in
-  *"W= S= X= H=$scratch"*) ok "the environment is rebuilt, not inherited" ;;
+  *"W= S= X= H=$sessions"*) ok "the environment is rebuilt, not inherited" ;;
   *) fail "the environment leaked: $out" ;;
 esac
 case $out in D=:0*) fail "DISPLAY is ours" ;; *) ok "a display of its own" ;; esac
@@ -268,7 +268,7 @@ out=$(DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 SECRET=x \
 set +e; "$sb" exec -- sh -c 'exit 5'; st=$?; "$sb" exec --wayland -- true 2>/dev/null; st2=$?
 "$sb" exec -- "$sb" capture "$tmp/none.png" 2> "$tmp/err"; st3=$?; set -e
 case $out in
-  "D= W= X= H=$scratch"*) [ $st = 5 ] && [ $st2 = 2 ] && [ $st3 != 0 ] \
+  "D= W= X= H=$sessions"*) [ $st = 5 ] && [ $st2 = 2 ] && [ $st3 != 0 ] \
     && grep -q "this session has no display" "$tmp/err" \
     && "$sb" exec -- "$sb" wait file /etc/hostname --timeout 5 \
     && ok "exec: sealed with no display, its command's status; display options and commands refused, a file waited for" \
