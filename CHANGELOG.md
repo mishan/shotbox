@@ -52,6 +52,10 @@
 
 ### Fixed
 
+- What's typed in an entry is read in GTK 4 before 4.20 (Debian 13's and
+  Ubuntu 24.04's), a password as its dots. It was taken for empty, so
+  `wait node --value` never matched one, and `a11y contrast` didn't look
+  for its text.
 - `flicker` failed with a traceback when it took no picture, or when the
   window it watched changed size; it now says so, exit 2.
 - `wait idle` passed after a single look that listed no window, so a busy

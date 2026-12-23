@@ -1630,6 +1630,24 @@ EOF
       || { fail "a11y: contrast --from, against live ($win: $st, $(cat "$d.st" 2>/dev/null))"
            { diff "$d.out" "$d.from"; diff "$d.err" "$d.ferr"; } || true; }
   done
+  cat > "$tmp/typed.py" <<'PY'
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk
+box = Gtk.Box()
+for kind, name, text in (Gtk.Entry, "File", "notes one"), (Gtk.PasswordEntry, "Pass", "hunter2"):
+    field = kind()
+    field.set_text(text)
+    field.update_property([Gtk.AccessibleProperty.LABEL], [name])
+    box.append(field)
+Gtk.Window(title="typed", child=box).present()
+GLib.MainLoop().run()
+PY
+  "$sb" run --a11y -- sh -c "python3 '$tmp/typed.py' & '$sb' wait node File --value 'notes one' &&
+    ! '$sb' wait node Pass --value x --timeout 1" > "$tmp/typed" 2>&1 \
+    && grep -q 'Pass.*its value ".......*"' "$tmp/typed" && ! grep -q hunter2 "$tmp/typed" \
+    && ok "a11y: wait node --value reads a GTK 4 entry, and a password as it's drawn" \
+    || fail "a11y: wait node --value, a GTK 4 entry and password: $(cat "$tmp/typed")"
   # What's typed in a field, which GTK 4's search reads to tell text
   # apart, and what tells it, are kept in fields.json alone. From 4.14.6,
   # where a label's text can be takes in the entry under it, its text is
