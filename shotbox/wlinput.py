@@ -38,7 +38,7 @@ import struct
 import threading
 import time
 
-from . import wl
+from . import wl, xtest
 from .pad import write_ready
 from .xtest import KEYSYMS, SHIFT, XError, parse_chord
 
@@ -438,17 +438,8 @@ class Display:
                 self._frame()
         self.sync()
 
-    def drag(self, x1, y1, x2, y2, button=1, steps=10):
-        """Press at one point, move to another in steps, release there."""
-        if self.shared:
-            return self._ask("drag", x1, y1, x2, y2, button, steps)
-        self.move(x1, y1)
-        self._button(button, PRESSED)
-        self.sync()
-        for i in range(1, steps + 1):
-            self.move(x1 + (x2 - x1) * i // steps, y1 + (y2 - y1) * i // steps)
-        self._button(button, RELEASED)
-        self.sync()
+    # From here, not the session's server, which would keep other input waiting.
+    drag = xtest.Display.drag
 
     def close(self):
         with self._lock:

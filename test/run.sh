@@ -2643,6 +2643,28 @@ scrolled() {
 }
 scrolled && ok "scroll: down and right, then back" \
   || fail "scroll: $(cat "$tmp/list-there" "$tmp/list" 2>/dev/null)"
+# A toolkit's drag and drop, which has to see the pointer on its way: a row
+# of a GTK 4 list, dropped beside it.
+dropped() {
+  : > "$tmp/dropped"
+  "$sb" run "$@" -- sh -c "'$here/dnd.py' > '$tmp/dropped' & '$sb' wait window dnd >/dev/null &&
+    '$sb' wait stable --window dnd && '$sb' drag 100 100 300 100 --window dnd &&
+    '$sb' wait line '^dropped Row\$' '$tmp/dropped' --from-start --timeout 5" >/dev/null
+}
+# One stopped midway lets go of the button.
+drag_stopped() {
+  : > "$tmp/drag.log"
+  "$sb" run "$@" -- sh -c "'$here/held.py' held '$tmp/drag.log' &
+    '$sb' wait window held >/dev/null && '$sb' wait stable --window held || exit 1
+    '$sb' drag 50 50 90 90 --window held & drag=\$!
+    n=0; until grep -q '^press button1' '$tmp/drag.log' || [ \$n = 500 ]; do sleep 0.01; n=\$((n + 1)); done
+    kill \$drag; wait \$drag && exit 1
+    '$sb' wait line '^release button1' '$tmp/drag.log' --from-start --timeout 5" >/dev/null 2>"$tmp/err"
+}
+drag_stopped && ok "drag: stopped midway, it lets go" || fail "drag stopped: $(cat "$tmp/drag.log" "$tmp/err")"
+gtk4() { python3 -c 'import gi; gi.require_version("Gtk", "4.0")' 2>/dev/null; }
+if gtk4; then dropped && ok "drag: a GTK 4 drag and drop" || fail "drag: GTK 4: [$(cat "$tmp/dropped")]"
+else echo "skip  drag: a GTK 4 drag and drop: no GTK 4"; fi
 xwayland() { command -v Xwayland >/dev/null; }
 xwayland_skip() {
   [ "${SHOTBOX_WAYLAND-}" = required ] && fail "$1 skipped: no Xwayland" || echo "skip  $1: no Xwayland"
@@ -2661,6 +2683,10 @@ if command -v sway >/dev/null && command -v grim >/dev/null; then
   focus --wayland && ok "wayland: focus gives a window the keyboard" || fail "wayland: focus"
   scrolled --wayland && ok "wayland: scroll: down and right, then back" \
     || fail "wayland: scroll: $(cat "$tmp/list-there" "$tmp/list" 2>/dev/null)"
+  drag_stopped --wayland && ok "wayland: drag: stopped midway, it lets go" \
+    || fail "wayland: drag stopped: $(cat "$tmp/drag.log" "$tmp/err")"
+  if gtk4; then dropped --wayland && ok "wayland: drag: a GTK 4 drag and drop" \
+    || fail "wayland: drag: GTK 4: [$(cat "$tmp/dropped")]"; fi
   export TMPDIR=$wl
   out=$(WAYLAND_DISPLAY=outside DISPLAY=:0 "$sb" run --wayland -- \
     sh -c 'echo "W=$WAYLAND_DISPLAY D=${DISPLAY-} S=$SWAYSOCK R=$XDG_RUNTIME_DIR"')
