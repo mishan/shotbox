@@ -430,18 +430,49 @@ test('layout: pages that take a name it needs', { skip: why }, async () =>
 
 test('layout: a selector finds one thing, as Playwright looks through shadow roots', { skip: why }, async () =>
 {
-    const bad = (words, id = '') => `<p ${id}>${words} undefined</p>`;
-    await on(`${bad('one', 'id="message"')}<x-a><div>${bad('two')}</div></x-a><x-b></x-b><x-d><div>${bad('seven')}</div><x-e>${bad('eight')}</x-e></x-d>`, async (page) =>
-    {
-        await page.evaluate((html) => document.querySelectorAll('x-a, x-b, x-d').forEach((e, n) => e.attachShadow({ mode: 'open' }).setHTMLUnsafe(html[n])),
-            [`<div>${bad('three', 'id="message"')}<slot></slot></div>`,
-             `<div>${bad('four')}<div>${bad('five')}</div></div><x-c><template shadowrootmode="open"><p id="deep">Fine</p></template></x-c><p id="deep">six undefined</p>`,
-             `<div>${bad('nine')}</div><slot></slot><x-e><template shadowrootmode="open">${bad('ten')}<slot></slot></template>${bad('eleven')}</x-e>`]);
-        const { findings } = await layout(page, { kinds: ['broken'] });
-        assert.equal(findings.length, 11);
-        for (const f of findings)
-            assert.equal(await page.locator(f.selector).textContent(), f.name, f.selector);
-    });
+    /* Trees of twins: any element may be a host, with things of its own
+       beside what it holds, and ids come again in other roots. */
+    let all = 0;
+
+    for (let seed = 1; seed <= 20; seed++)
+        await on('<main></main>', async (page) =>
+        {
+            const words = await page.evaluate((at) =>
+            {
+                const pick = (n) => (at = at * 48271 % 2147483647) % n;
+                let count = 0;
+                const grow = (home, depth, ids) =>
+                {
+                    for (let n = 1 + pick(3); n > 0; n--)
+                    {
+                        const e = home.appendChild(document.createElement(depth && pick(4) ? ['div', 'section'][pick(2)] : 'p'));
+                        const id = ['wrap', 'note'][pick(5)];
+                        if (id && !ids.has(id))
+                            ids.add(e.id = id);
+                        if (e.localName === 'p')
+                            e.textContent = `undefined ${++count}`;
+                        else
+                        {
+                            grow(e, depth - 1, ids);
+                            if (!pick(3))
+                            {
+                                const root = e.attachShadow({ mode: 'open' });
+                                grow(root, depth - 1, new Set());
+                                root.append(document.createElement('slot'));
+                            }
+                        }
+                    }
+                };
+                grow(document.querySelector('main'), 4, new Set());
+                return count;
+            }, seed);
+            const { findings } = await layout(page, { kinds: ['broken'] });
+            assert.equal(findings.length, words);
+            all += words;
+            for (const f of findings)
+                assert.equal(await page.locator(f.selector).textContent({ timeout: 1000 }), f.name, `${seed}: ${f.selector}`);
+        });
+    assert.ok(all > 60, `${all} in all`);
 });
 
 test('layout: what goes away between axe\'s look and its own is let go', { skip: why }, async () =>

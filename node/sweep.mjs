@@ -101,6 +101,10 @@ const collect = (list, key) =>
 };
 const each = (list, key) => [...new Set(list.map(key))];
 
+/* The two pages in a difference's line, each before what it measures. */
+const differing = (key) => key.replace(/^.*: (size|height|text size|gap): /, '')
+    .split(/(?<= -?\d+), /).map((s) => s.replace(/ -?\d+( x \d+)?$/, ''));
+
 /* A group that isn't the same on every page, one width at a time. Each two
    pages that differ are a line in the saved list, with what they measure,
    so that a third page, or a worse difference, is new. */
@@ -315,7 +319,7 @@ export async function sweep (context, pages, {
        nor whether it's where an ignore or a group belongs. */
     const blind = each([...faults.values()].filter((f) => f.kind === 'page').flatMap((f) => f.views), (v) => v.page);
     const unknown = (key) => blind.some((p) => /^(ignore|group) /.test(key) || key.startsWith(`${p}: `)
-        || key.startsWith('differs: ') && [': ', ', '].some((c) => key.includes(`${c}${p} `)));
+        || key.startsWith('differs: ') && differing(key).includes(p));
     for (const [key, { view, own, finding }] of [...idle].filter(([, i]) => i))
         if (own ? !blind.includes(view.page) : !blind.length)
             note(faults, view, finding, key);

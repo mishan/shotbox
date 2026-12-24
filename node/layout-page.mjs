@@ -142,7 +142,7 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
         if (selectors.has(el))
             return selectors.get(el);
         const home = el.getRootNode(), steps = [];
-        let through = false;
+        let named = false, through = false;
 
         for (let e = el; e; e = parentOf(e))
         {
@@ -154,6 +154,7 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
             if (own || e === document.body || e === root)
             {
                 steps.unshift(own || e.localName);
+                named = Boolean(own);
                 break;
             }
             through ||= Boolean(shadowOf(parentOf(e) ?? e));
@@ -162,10 +163,16 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
                           + (twins.length > 1 ? `:nth-of-type(${twins.indexOf(e) + 1})` : ''));
         }
         const path = steps.join(' > ');
-        /* If there are others: only the page's own, or in a root, only what
-           is there from its top, and not in what its host holds. */
-        const one = !shadowed || !through && matches(home, path) === 1;
-        const strict = home.host && `:scope > ${path}:light(${path}):not(:light(${CSS.escape(home.host.localName)} > ${path}))`;
+        /* A path is the one there is if nothing on it has a root of its own,
+           and it starts where nothing else does: at the page's body, at a
+           name, or in a root alone with its host. */
+        const alone = () => !home.host.childElementCount && ![...home.querySelectorAll('*')].some(shadowOf)
+            && home.querySelectorAll(path).length === 1 && !steps.some((s) => is(home.host, s));
+        const one = !shadowed || !through && (named ? matches(home, steps[0]) === 1 : !home.host || alone());
+        /* Or else only the page's own; or in a root, only what is there, from
+           its top, and not in what its host holds. */
+        const own = `${path}:light(${path})`;
+        const strict = home.host && (named ? own : `:scope > ${own}:not(:light(${CSS.escape(home.host.localName)} > ${path}))`);
         selectors.set(el, home.host ? `${selector(home.host)} >> ${one ? path : strict}` : `${one ? '' : 'css:light='}${path}`);
         return selectors.get(el);
     };

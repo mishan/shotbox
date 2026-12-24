@@ -280,13 +280,13 @@ test('sweep: a page that wasn\'t looked at says nothing of what it had', { skip:
 {
     const known = path.join(dir, 'silent.json');
     const ignore = [{ selector: 'div', kind: 'cut', reason: 'it scrolls by' }];
-    const options = { widths: [400], known, groups: { photo: '.photo', words: '.words', old: '.old' } };
+    const options = { widths: [400], known, groups: { 'b photo': '.photo', words: '.words', old: '.old' } };
     const site = { a: `${photo(48)}<p>Hello undefined</p>`, b: `${photo(120)}<p>Total NaN</p><b class="words">Words</b>${CUT}`, c: photo(90) };
 
     await over(site, { ...options, save: true });
     const { fresh, gone } = await over({ a: '<p>Fine</p>', b: { status: 500, body: '' }, c: photo(90) }, { ...options, ignore });
     assert.deepEqual(fresh.map((f) => f.kind), ['page']);
-    assert.deepEqual(gone, ['a: broken undefined body > p', 'differs: photo: size: a 48 x 48, c 90 x 90']);
+    assert.deepEqual(gone, ['a: broken undefined body > p', 'differs: b photo: size: a 48 x 48, c 90 x 90']);
 });
 
 test('sweep: at the browser\'s larger text, and with a menu open', { skip: why }, async () =>
