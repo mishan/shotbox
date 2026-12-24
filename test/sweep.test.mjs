@@ -145,8 +145,11 @@ test('sweep: what should be the same on each page, and isn\'t', { skip: why }, a
     assert.deepEqual((await differs({ a: button(44), b: button(64) })).map(([, d]) => d), ['height 44 px on a; 64 px on b']);
     /* Within a pixel of one but not of the other, whichever page is first. */
     const near = Object.entries({ a: photo(48), b: photo(49), c: photo(50) });
-    for (const pages of [near, [near[1], near[0], near[2]], near.toReversed()])
+    for (const pages of [near, [near[1], near[0], near[2]], [...near].reverse()])
         assert.match((await differs(Object.fromEntries(pages))).map(([, d]) => d).join(), /^size .*48 x 48 px on (a, b|b, a)/);
+    /* Not alike among themselves, in any order, so nothing to compare. */
+    for (const sizes of [[49, 48, 50], [48, 49, 50]])
+        assert.deepEqual(await differs({ a: sizes.map(photo).join(''), b: photo(60) }), [], sizes);
     /* One width against itself, not against another. */
     const each = `<style>@media (max-width: 500px) { .photo { width: 30px !important } }</style>${photo(48)}`;
     assert.deepEqual(await differs({ a: each, b: each }), []);
@@ -268,6 +271,7 @@ test('sweep: goes by the address asked for, and not by where it came', { skip: w
     /* Taken off or added to, an address is still the one asked for. */
     const query = (to) => over({ a: `<script>history.replaceState(0, '', '/a${to}')</script>` }, { widths: [400] }, { a: { url: '/a?view=billing' } });
     assert.deepEqual((await query('?view=login')).faults.map((f) => f.detail), ['/a?view=billing: went to /a?view=login']);
+    assert.equal((await over({ a: '<script>history.replaceState(0, "", "/a?tag=red&tag=blue")</script>' }, { widths: [400] }, { a: { url: '/a?tag=red%2Cblue' } })).faults.length, 1);
     for (const fine of ['', '?tab=1&view=billing'])
         assert.deepEqual((await query(fine)).faults, []);
 });

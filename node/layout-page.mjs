@@ -134,8 +134,9 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
        or a row's own. */
     const selectors = new Map();
     /* How many Playwright finds, which looks through open shadow roots. */
-    const matches = (home, s) => home.querySelectorAll(s).length
-        + [...home.querySelectorAll('*')].reduce((n, e) => shadowOf(e) ? n + matches(shadowOf(e), s) : n, 0);
+    const below = (home, s) => home.querySelectorAll(s).length
+        + [...home.querySelectorAll('*')].reduce((n, e) => shadowOf(e) ? n + below(shadowOf(e), s) : n, 0);
+    const matches = (home, s) => below(home, s) + (home.host ? below(home.host, s) : 0);
     const selector = (el) =>
     {
         if (selectors.has(el))
@@ -148,7 +149,7 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
             const id = /^[a-z][\w-]*$/i.test(e.id) && !(e.closest('li, tr, article') ? /\d/ : /\d{3}/).test(e.id) && `#${e.id}`;
             const test = e.dataset?.testid && `[data-testid=${JSON.stringify(e.dataset.testid)}]`;
             const own = [test, id].find((s) => s && home.querySelectorAll(s).length === 1
-                && (!home.host || matches(home, s) + matches(home.host, s) === 1));
+                && (!home.host || matches(home, s) === 1));
 
             if (own || e === document.body || e === root)
             {
@@ -161,10 +162,11 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
                           + (twins.length > 1 ? `:nth-of-type(${twins.indexOf(e) + 1})` : ''));
         }
         const path = steps.join(' > ');
-        /* Only the page's own, or from the top of the root, if it isn't the
-           one there is. */
+        /* If there are others: only the page's own, or in a root, only what
+           is there from its top, and not in what its host holds. */
         const one = !shadowed || !through && matches(home, path) === 1;
-        selectors.set(el, home.host ? `${selector(home.host)} >> ${one ? '' : ':scope > '}${path}` : `${one ? '' : 'css:light='}${path}`);
+        const strict = home.host && `:scope > ${path}:light(${path}):not(:light(${CSS.escape(home.host.localName)} > ${path}))`;
+        selectors.set(el, home.host ? `${selector(home.host)} >> ${one ? path : strict}` : `${one ? '' : 'css:light='}${path}`);
         return selectors.get(el);
     };
 
@@ -237,7 +239,12 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
         /* As far as it scrolls, what's round it doesn't cut what's in it. */
         const range = (o, whole, seen) => moves ? FAR : free(o) ? whole - seen : 0;
         const dx = range(ox, el.scrollWidth, el.clientWidth), dy = range(oy, el.scrollHeight, el.clientHeight);
-        const hard = meet({ l: clip.hard.l - dx, r: clip.hard.r + dx, t: clip.hard.t - dy, b: clip.hard.b + dy },
+        /* Back and on from where it is; both all the way if it may start at
+           its other end. */
+        const either = moves || /reverse/.test(`${s.flexDirection} ${s.flexWrap}`) || s.writingMode !== 'horizontal-tb';
+        const ways = (d, at, ends) => either || !d ? [d, d] : ends ? [d + at, -at] : [at, d - at];
+        const [left, right] = ways(dx, el.scrollLeft, s.direction === 'rtl'), [top, bottom] = ways(dy, el.scrollTop, false);
+        const hard = meet({ l: clip.hard.l - left, r: clip.hard.r + right, t: clip.hard.t - top, b: clip.hard.b + bottom },
                           { ...ALL, ...(!free(ox) && x), ...(!free(oy) && y) });
 
         return { ...clip, hard, shown: meet(clip.shown, { ...ALL, ...x, ...y }),

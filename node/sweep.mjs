@@ -49,8 +49,11 @@ const settle = (page) => page.evaluate(async (most) =>
    them, as widths of names do, is their content's and is left out. */
 const measureGroups = (groups) =>
 {
-    const one = (values) => values.length && values.every((v) => v.every((n, i) => Math.abs(n - values[0][i]) <= 1))
-        ? values[0] : null;
+    const one = (values) =>
+    {
+        const least = values[0]?.map((_, i) => Math.min(...values.map((v) => v[i])));
+        return least && values.every((v) => v.every((n, i) => n - least[i] <= 1)) ? least : null;
+    };
     const gap = (e) =>
     {
         const a = e.getBoundingClientRect();
@@ -278,7 +281,7 @@ export async function sweep (context, pages, {
         const asked = new URL(first?.url() ?? page.url()), came = new URL(page.url()), hash = /#.*/.exec(p.url)?.[0];
         /* What it asks for may be used and taken off, but not changed. */
         const other = [...asked.searchParams].some(([k]) => came.searchParams.has(k)
-            && String(asked.searchParams.getAll(k)) !== String(came.searchParams.getAll(k)));
+            && JSON.stringify(asked.searchParams.getAll(k)) !== JSON.stringify(came.searchParams.getAll(k)));
         if (asked.host !== came.host || asked.pathname !== came.pathname || other || hash && hash !== came.hash)
             throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.search}${came.hash}`);
         if (p.open)

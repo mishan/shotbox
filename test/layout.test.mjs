@@ -115,6 +115,9 @@ const PAGES = {
         ['a clamp beside its link', '<div><p style="width:120px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">A long story that goes on for more than the two lines it was given</p><a href="#b">Read on</a></div>'],
         ['a scroller with nothing to scroll, in a box that cuts', '<div style="width:80px;overflow:hidden"><div style="width:300px;overflow:auto;white-space:nowrap"><b id="bad20">Words the outer box cuts</b></div></div>'],
         ['the same, with enough to scroll', '<div style="width:80px;overflow:hidden"><div style="width:300px;overflow:auto;white-space:nowrap"><b>Words the inner box scrolls into sight</b><i style="display:inline-block;width:500px"></i></div></div>'],
+        ['a box a script has moved on, in one that cuts', '<div style="width:120px;overflow:hidden"><div class="moved" style="width:120px;overflow:hidden;white-space:nowrap"><i style="display:inline-block;width:60px"></i><b>Fits in here</b><i style="display:inline-block;width:900px"></i></div></div><script>document.querySelector(".moved").scrollLeft = 40;</script>'],
+        ['words before the start of a scroller, where it can\'t go', '<div style="width:80px;overflow:hidden"><div style="width:300px;overflow:auto;white-space:nowrap"><b id="bad21" style="position:relative;left:-20px">Before</b><i style="display:inline-block;width:900px"></i></div></div>'],
+        ['the same way in one that starts at its right', '<div dir="rtl" style="width:80px;overflow:hidden"><div style="width:300px;overflow:auto;white-space:nowrap"><b>Words the inner box scrolls into sight</b><i style="display:inline-block;width:500px"></i></div></div>'],
         ['a scroller', '<div style="width:90px;overflow:auto;white-space:nowrap">Scroll along to read this</div>'],
         ['a carousel', '<div aria-roledescription="carousel" style="width:90px;overflow:hidden;white-space:nowrap">Slides moved by buttons</div>'],
         ['screen reader text', '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">Only said, not shown</span>'],
@@ -428,13 +431,14 @@ test('layout: pages that take a name it needs', { skip: why }, async () =>
 test('layout: a selector finds one thing, as Playwright looks through shadow roots', { skip: why }, async () =>
 {
     const bad = (words, id = '') => `<p ${id}>${words} undefined</p>`;
-    await on(`${bad('one', 'id="message"')}<x-a><div>${bad('two')}</div></x-a><x-b></x-b>`, async (page) =>
+    await on(`${bad('one', 'id="message"')}<x-a><div>${bad('two')}</div></x-a><x-b></x-b><x-d><div>${bad('seven')}</div><x-e>${bad('eight')}</x-e></x-d>`, async (page) =>
     {
-        await page.evaluate((html) => document.querySelectorAll('x-a, x-b').forEach((e, n) => e.attachShadow({ mode: 'open' }).setHTMLUnsafe(html[n])),
+        await page.evaluate((html) => document.querySelectorAll('x-a, x-b, x-d').forEach((e, n) => e.attachShadow({ mode: 'open' }).setHTMLUnsafe(html[n])),
             [`<div>${bad('three', 'id="message"')}<slot></slot></div>`,
-             `<div>${bad('four')}<div>${bad('five')}</div></div><x-c><template shadowrootmode="open"><p id="deep">Fine</p></template></x-c><p id="deep">six undefined</p>`]);
+             `<div>${bad('four')}<div>${bad('five')}</div></div><x-c><template shadowrootmode="open"><p id="deep">Fine</p></template></x-c><p id="deep">six undefined</p>`,
+             `<div>${bad('nine')}</div><slot></slot><x-e><template shadowrootmode="open">${bad('ten')}<slot></slot></template>${bad('eleven')}</x-e>`]);
         const { findings } = await layout(page, { kinds: ['broken'] });
-        assert.equal(findings.length, 6);
+        assert.equal(findings.length, 11);
         for (const f of findings)
             assert.equal(await page.locator(f.selector).textContent(), f.name, f.selector);
     });
