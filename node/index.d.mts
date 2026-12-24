@@ -17,3 +17,5 @@ export { mutated } from './mutate.mjs';
 export { sealed, type Seal, type SealOptions } from './sealed.mjs';
 export { serve } from './serve.mjs';
 export { sweep, type Fault, type Sweep, type SweepOptions, type SweepPage, type SweepView } from './sweep.mjs';
+export { taps, type Aim, type Answer, type Moment, type Outcome, type Tap, type Taps,
+         type TapsOptions } from './taps.mjs';

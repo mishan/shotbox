@@ -5,7 +5,7 @@ pieces several projects had copied between them:
 
 ```js
 import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
-         dress, film, frames, steady, accessible, mutated, sweep } from 'shotbox';
+         dress, film, frames, steady, accessible, mutated, sweep, taps } from 'shotbox';
 ```
 
 - `serve(dir, port = 0)`: a static server on localhost that serves ES
@@ -72,6 +72,8 @@ import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
 - `mutated(context)`: in a run of `shotbox mutate`, that run's change
   to the context's pages, and the proof it was made; anywhere else,
   nothing. Before the first page loads: [Mutation testing](mutate.md).
+- `taps(page, options)`: taps a page as a person on a phone does, and says
+  what became of each tap: [Taps](#taps).
 
 ```js
 const context = await browser.newContext({ recordVideo: { dir } });
@@ -87,7 +89,7 @@ await gif(await reel.end(), 'demo.gif', { from: reel.from });
 ```
 
 It has TypeScript declarations, written by hand beside each module and
-checked by `npm run types`. `dress`, `film`, `layout` and `pageErrors` take
+checked by `npm run types`. `dress`, `film`, `layout`, `pageErrors` and `taps` take
 Playwright's `Page`, so they want Playwright's own types installed.
 
 ## Layout
@@ -204,6 +206,139 @@ without `save`, it throws.
 
 `out` gets `report.txt`, `report.json` and `crops`, a picture of each fault
 no bigger than 480 by 320. `notes` are `layout`'s, and never fail anything.
+
+## Taps
+
+```js
+const context = await browser.newContext({ ...devices['Pixel 7'] });
+...
+const { wrong, text } = await taps(page, {
+    target: (n) => n <= 8 ? `#pet-${n - 1} button` : null,
+    count: 20,
+    key: (el) => el.closest('li').id,
+    request: (req, tap) => req.url().endsWith(`/buy/${tap.key}`),
+    answered: (tap) => `#${tap.key} button:disabled`,
+});
+t.check(wrong.length === 0, text);
+```
+
+```
+8 taps in 8.9 s: 4 answered, 1 late, 1 ignored, 2 covered
+  tap 4, ignored: "Buy now!" (pet-3): a click reached it, and no request of its own left in 5000 ms
+  tap 5, late: "Buy now!" (pet-4): its request left 1398 ms after the tap
+  tap 6, covered: "Buy now!" (pet-5): "Bought pet-1" lay over it at the click
+  tap 7, covered: "Buy now!" (pet-6): "Bought pet-1" lay over it at the click
+slowest to be sent: 1398 ms (tap 5), 7 ms (tap 8), 5 ms (tap 1)
+slowest to be answered: 1567 ms (tap 5), 166 ms (tap 2), 141 ms (tap 3)
+covered by #toast "Bought pet-1": taps 6, 7
+```
+
+It needs Chromium and a context with `hasTouch`. Before each tap it looks
+for the target anew, as a person looks again, and scrolls to it if it's out
+of view; the finger comes down `reach` ms later where the target was, and
+is lifted `press` ms after that, by the browser's own touch input. `pace`
+is from one tap's lift to the next one's touch. All three are a number or
+`[least, most]`, and with the same `seed` a run has the same places and
+times. `delay` adds that many ms to what the network answers, in place of
+any throttling of your own.
+
+- `target`: a selector, a locator, or a function of the tap's number that
+  gives one; the first that's visible is tapped. A function's `null` ends
+  the run, and a run that taps nothing throws.
+- `key(element)`: runs in the page, so it uses nothing from outside itself,
+  and tells the target from others like it: its row's id, say. Without one
+  they're told apart by their words and attributes.
+- `request(req, tap)`: whether a request is that tap's own, `true` or
+  `false`. `tap` has the target's `key`, `name` and `selector`, and `n`. One
+  that doesn't look at `tap` would take the page's own traffic for a tap's,
+  so it leaves a tap `unclear`, but for the only tap a page has had, with
+  `answered`, where no such request left before the click.
+- `answered(tap)`: what shows on the page once that tap is answered: a CSS
+  selector, `{ selector, text }` where only the words tell, or `{ gone,
+  still }`, what's gone and what still shows, since on a blank page
+  everything is gone. It's read in the page as the click comes, which a
+  locator can't be. Name what that tap changes, not a message that any
+  would show.
+
+A tap is fine only if everything given to tell by agrees, wasn't there
+before the click, and couldn't be another tap's. Give both `request` and
+`answered`: with only one, a page that says "Sold" and isn't, or sends and
+never says, passes. An answer is looked at again 250 ms after the request is
+over, so one that's taken back is not an answer; the next finger waits for
+that look, so a tap can come up to 0.3 s later than its `pace`. A tap in
+an earlier run on the same page counts as another tap.
+
+| Outcome | |
+|---|---|
+| `answered` | a click reached it, its request left within `late` ms (1000) and was answered whole, under 400, and the page showed the answer after the click, and kept it |
+| `sent` | the same without `answered`: its request was answered whole, under 400, by the address it was sent to |
+| `late` | as those two, but its request left later than that |
+| `unanswered` | its request left, and it failed, or no whole answer or none on the page came in `wait` ms (20000) |
+| `ignored` | a click reached it, and no request of its own or no answer came of it |
+| `swallowed` | the finger was on it, and no click came, or it was drawn anew under the finger and nothing came of it |
+| `covered` | the finger or the click met something that lay over it, or another control in it |
+| `moved` | they met something else, since it had moved, gone, or become another thing |
+| `missing` | there was nothing to aim at, so no tap was made |
+| `unclear` | it can't be told; `why` says why |
+
+`wrong` is every tap but the `answered` and `sent`, with the `unclear`, so a
+doubt fails a check too. Each tap has its `outcome` and `why`; `look`,
+`down`, `up` and `click`, with what was under the finger at each, what had
+become of the target and how far it had moved; its `requests`, with how long
+after the lift each left; and `answeredMs`. `counts`, `covers` and `text`
+sum them up. No name is what's typed in a field, and a request's address is
+without its query; `key` is what you make it.
+
+**What it can't tell.** A request or an answer that another tap could have
+caused is said to be neither's: going by their order would give a lost tap
+the next one's. So of two taps on one thing on a page, or on two that look
+the same where neither a `key` nor what you gave tells them apart, the
+second is `unclear`, and so is the first if its evidence came after the
+second. Two answers are one if one message shows both, as "Bought pet-10"
+does "Bought pet-1". Runs with different `key` functions can't be told
+apart; a new page forgets them all.
+
+These are `unclear` too: a click that arrives with neither `request` nor
+`answered` given; a target whose words changed under the finger; a page that
+acts before the click, as the finger comes down or, on `pointerup` or
+`touchend`, as it's lifted (one that then keeps the click back can come out
+`swallowed`); and what a service worker answered, which may never have been sent
+(`serviceWorkers: 'block'` in the context keeps them out).
+
+What it doesn't notice:
+
+- a page that by itself, just after the click, sends the very request or
+  shows the very answer asked for, or whose own traffic, which a `request`
+  that doesn't look at `tap` would take, first leaves then;
+- an answer that's taken back after the second look, or that blinks between
+  two; or one that's drawn out of view or under something;
+- a tap that does what it's for and another's work too;
+- with no `request`, a page that shows an answer and is wrong, or sends more
+  than 250 ms after it, and takes it back;
+- without a `key`, one element used again for another row with the same words.
+
+It doesn't see a web socket's messages or a new tab, looks for an answer in
+the document and in the shadow roots of its targets, and refuses a target in
+an iframe. It has one finger, and waits for a page that's busy before it
+looks for the next target. A page that doesn't answer for `wait` ms, or
+crashes, ends the run, with a note, and that tap is `unclear`, or if its
+click had come, `ignored` or `unanswered`.
+
+What Chromium does with a page that changes under a finger, Safari may not:
+here a click goes to what's under the finger as it's lifted, even if it
+wasn't there when it came down. Chromium also holds a page's timers back as
+a finger comes down, so a redraw often lands between the lift and the
+click: see `click`, not only `up`.
+
+**What it costs the page.** Four passive listeners on the window, for pointer
+events and clicks, which prevent, stop and delay nothing, and are taken out
+at the end; nothing is added to the document or the window. On a page of
+3,000 elements each took about 0.1 ms. The look before a tap reads the words
+of everything of the target's kind: about 1 ms with a `key`, and up to about
+12 ms without one on a page with thousands of buttons. While
+taps wait for an answer, the page is asked for all of theirs every 50 ms,
+which is also how exact `answeredMs` is. A page could notice only by having
+replaced `addEventListener`.
 
 `npm install --save-dev shotbox`. Its `package.json` is at the top of the
 repository, since npm installs from the top of a git repository and

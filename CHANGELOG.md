@@ -62,6 +62,12 @@
   display: the same lines, warnings and exit status as live. In Python,
   `shotbox.flicker.watch(frames, size, seconds)` does it on frames in
   memory, for a test with frames made by hand at exact times.
+- `taps(page, { target })` in the Node package taps a page in Playwright's
+  Chromium as a person on a phone does, and says what became of each tap:
+  answered, late, covered and by what, moved, swallowed by a redraw, or
+  ignored, with what was under the finger, when its request left and when
+  the page answered. A tap it can't tell of is said to be unclear, and
+  counted with those that went wrong.
 
 ### Fixed
 
