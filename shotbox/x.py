@@ -586,8 +586,14 @@ def source_up(env, wav=False, sound=False):
 
 def display_up(display):
     """Whether the local X display (`:N`) still takes connections."""
+    from .xtest import connect
     m = re.fullmatch(r":(\d+)(\.\d+)?", display)
-    return socket_up(f"/tmp/.X11-unix/X{m[1]}") if m else True
+    if m:
+        try:
+            connect(m[1]).close()
+        except OSError:
+            return False
+    return True
 
 
 def socket_up(path):

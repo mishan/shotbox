@@ -65,6 +65,11 @@
 
 ### Fixed
 
+- Under WSL, a session failed with a traceback, as WSL mounts
+  `/tmp/.X11-unix` read-only, and ran programs without a sandbox, as
+  there's no `/dev/input`. Both now work, but for `--xwayland`, and
+  `--net` on X11, which say before they start what to do. `shotbox
+  doctor` says so too, and tries the sandbox a session would make.
 - What's typed in an entry is read in GTK 4 before 4.20 (Debian 13's and
   Ubuntu 24.04's), a password as its dots. It was taken for empty, so
   `wait node --value` never matched one, and `a11y contrast` didn't look

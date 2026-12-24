@@ -180,6 +180,36 @@ if bwrap --dev-bind / / true 2>/dev/null && [ -n "$(sh -c "$look")" ]; then
       && ok "a program run from where it's hidden, refused" || fail "hidden cwd: $st $(cat "$tmp/err")"
   fi
 fi
+# What stops a session is what doctor finds: a machine whose X sockets' dir
+# can't be written in, as WSL's, where only X's abstract sockets are left;
+# one with no /dev/input, which can still have a sandbox; and one where
+# bubblewrap runs, but can't make ours.
+if bwrap --dev-bind / / --dev /dev --remount-ro /dev bwrap --dev-bind / / true 2>/dev/null; then
+  mkdir "$tmp/sockets" "$tmp/part"
+  noX() { bwrap --dev-bind / / --ro-bind "$tmp/sockets" /tmp/.X11-unix "$@"; }
+  says='needs an X socket in /tmp/.X11-unix, which can.t be written in'
+  noX "$sb" run -- sh -c "'$sb' click 5 5 && xprop -root" > "$tmp/root" 2> "$tmp/err" || true
+  set +e; TMPDIR=$tmp/empty noX "$sb" run --net loopback -- true 2> "$tmp/err2"; st=$?; set -e
+  noX "$sb" doctor > "$tmp/out" || true
+  grep -q _XSETTINGS "$tmp/root" && [ $st != 0 ] && grep -q "^shotbox: $says" "$tmp/err2" \
+    && [ -z "$(ls -A "$tmp/empty")" ] && grep -qx "ok    X11" "$tmp/out" && grep -q "^no    --net on X11: $says" "$tmp/out" \
+    && ok "an X sockets' dir that can't be written in: a session all the same, but with --net, said" \
+    || fail "X sockets' dir (--net $st): $(cat "$tmp/err" "$tmp/err2" "$tmp/out")"
+  sealed='import shotbox
+with shotbox.Session(display=False) as s: print(s._sandboxed)'
+  noinput() { bwrap --dev-bind / / --dev /dev --remount-ro /dev env PYTHONPATH="$here/.." "$@"; }
+  noinput "$sb" doctor > "$tmp/out" || true
+  in=$(noinput python3 -c "$sealed" 2> "$tmp/err" || true)
+  [ "$in" = True ] && grep -qx "ok    sandbox" "$tmp/out" && ok "a sandbox with no /dev/input" \
+    || fail "no /dev/input: sandboxed [$in], $(grep sandbox "$tmp/out"): $(cat "$tmp/err")"
+  if [ -d /run/dbus ]; then   # which a sandbox hides with a tmpfs
+    printf '#!/bin/sh\ncase $* in *--tmpfs*) echo "no tmpfs" >&2; exit 1 ;; esac\nexec %s "$@"\n' \
+      "$(command -v bwrap)" > "$tmp/part/bwrap"; chmod +x "$tmp/part/bwrap"
+    PATH=$tmp/part:$PATH "$sb" doctor > "$tmp/out" || true
+    grep -q "^no    sandbox: it can't make one here .*: no tmpfs" "$tmp/out" \
+      && ok "doctor: a sandbox that can't be made as a session's is" || fail "doctor: $(grep sandbox "$tmp/out")"
+  fi
+fi
 # The machine's system bus and printers only with --machine-bus: by default
 # a bus of the session's own, with nothing on it but itself, no scheduler,
 # and under bubblewrap none of the machine's sockets for them.
