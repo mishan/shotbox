@@ -129,9 +129,14 @@ export const observe = (keyOf) =>
             moved: box && { x: Math.round(box.x - aim.box.x), y: Math.round(box.y - aim.box.y) },
             met: [...over, ...label?.control ? [label.control] : []].map(keyOf ? ownKey : looks).filter((k) => k !== null),
             shows: showing(aim.answer),
-            wall: performance.timeOrigin + performance.now(),
+            wall: wall(),
         };
     };
+
+    /* The browser's time, or null where the page has put a clock of its own in
+       its place: the browser's getter won't read that. */
+    const { get: origin } = Object.getOwnPropertyDescriptor(Performance.prototype, 'timeOrigin');
+    const wall = () => { try { return origin.call(performance) + performance.now(); } catch { return null; } };
 
     /* ---- the answer ---- */
 

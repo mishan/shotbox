@@ -302,7 +302,9 @@ These are `unclear` too: a click that arrives with neither `request` nor
 `answered` given; a target whose words changed under the finger; a page that
 acts before the click, as the finger comes down or, on `pointerup` or
 `touchend`, as it's lifted (one that then keeps the click back can come out
-`swallowed`); and what a service worker answered, which may never have been sent
+`swallowed`); with no `answered`, a request that left too close to the click
+to tell which was first, or on a page with a clock of its own (Playwright's
+`page.clock`); and what a service worker answered, which may never have been sent
 (`serviceWorkers: 'block'` in the context keeps them out).
 
 What it doesn't notice:
@@ -315,10 +317,6 @@ What it doesn't notice:
 - a tap that does what it's for and another's work too;
 - with no `request`, a page that shows an answer and is wrong, or sends more
   than 250 ms after it, and takes it back;
-- where the page has a clock of its own (Playwright's `page.clock`), a request
-  sent as the finger is lifted and not by the click;
-- now and then, a request sent on `mouseup`, which comes less than 0.1 ms
-  before the click;
 - without a `key`, one element used again for another row with the same words.
 
 It doesn't see a web socket's messages or a new tab, looks for an answer in

@@ -37,6 +37,8 @@ const CLICK_MS = 1000;
 const PARTS = 4;
 /* An answer still there so long after the last reply is there to stay. */
 const HOLD_MS = 250;
+/* Sooner after the click, by two clocks, may as well be before it. */
+const EDGE_MS = 0.05;
 /* What's left to do as a run ends, on a page that may be frozen. */
 const END_MS = 1000;
 /* What Playwright says when a page was left under a question to it. */
@@ -164,6 +166,8 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
         if (last.worker)
             return ['unclear', 'a service worker answered its request, which may never have been sent: give the context serviceWorkers: \'block\'', false];
     }
+    if (request && !answered && (!t.clickTimed || own.every((r) => r.at - t.clickAt < EDGE_MS)))
+        return ['unclear', 'its request may have left before the click: give `answered\'', false];
     if (answered)
     {
         if (before)
@@ -400,10 +404,9 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
                     t.cancelled = true;
                 else if (what !== 'click' || !landed(t))
                     t[what] = seen;
-                /* A page can have a clock of its own; then the click was at
-                   the earliest as the lift was sent. */
-                if (what === 'click' && t.click === seen && seen.wall > t.upAt && seen.wall <= Date.now() + 1)
-                    t.clickAt = seen.wall;
+                /* Without it, the click was at the earliest as the lift was sent. */
+                if (what === 'click' && t.click === seen && seen.wall !== null)
+                    [t.clickAt, t.clickTimed] = [seen.wall, true];
             }
     };
     const listen = async () =>
@@ -495,7 +498,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         await within(looked()).catch(() => {});
 
         const t = { n, aim: null, target: null, id: null, answer: null, point: null, scrolled: false, pressMs,
-                    downAt: null, upAt: null, clickAt: null, look: null, down: null, up: null, click: null,
+                    downAt: null, upAt: null, clickAt: null, clickTimed: false, look: null, down: null, up: null, click: null,
                     cancelled: false, left: false, stuck: false, shownAt: null, held: null, heldAt: null, beside: new Set(), keyed, past: false };
         let seen;
         try { seen = await within(again(() => look(n))); }
@@ -561,7 +564,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
                 return chrome.detach();
             chrome.on('Network.requestWillBeSent', leaves);
             await chrome.send('Network.enable');
-            if (delay)
+            if (delay && !over)
                 await chrome.send('Network.emulateNetworkConditions', { offline: false, latency: delay, downloadThroughput: -1, uploadThroughput: -1 });
             if (!over)
                 await open();

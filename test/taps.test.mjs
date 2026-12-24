@@ -566,12 +566,25 @@ test('taps: a request that left before the click is not the click\'s', { skip: w
         ['and no click', `${shop('a')}<script>$('button').onpointerdown = () => { send('a'); $('button').disabled = true }</script>`],
         ['sent as the finger is lifted', `${shop('a')}<script>buy = () => {}; $('button').onpointerup = () => { send('a') }</script>`],
         ['and at the touch\'s end', `${shop('a')}<script>buy = () => {}; $('button').ontouchend = () => { send('a') }</script>`],
+        ['or by the mouse button that follows', `${shop('a')}<script>buy = () => {}; $('button').onmouseup = () => { send('a') }</script>`],
         ['asked for all the time', `${shop('a')}<script>buy = () => {}; send('a'); setInterval(() => send('a'), 100)</script>`],
     ])
     {
         const r = await tapped(page, { ...only, reach: 250, pace: 300 });
         assert.deepEqual(outcomes(r), ['unclear'], `${what}: ${r.text}`);
     }
+});
+
+test('taps: on a page with a clock of its own, a request alone is not known to be the click\'s', { skip: why }, async () =>
+{
+    for (const [handler, options, outcome] of [['onpointerup', { answered: undefined }, 'unclear'], ['onclick', { answered: undefined }, 'unclear'], ['onclick', {}, 'answered']])
+        await on(`${shop('a')}<script>buy = () => {}; $('button').${handler} = () => { send('a').then(() => sold('a')) }</script>`, async (page) =>
+        {
+            await page.clock.install();
+            await page.reload();
+            const r = await taps(page, { target: 'button', ...QUICK, ...ALL, ...options });
+            assert.deepEqual(outcomes(r), [outcome], `${handler}: ${r.text}`);
+        });
 });
 
 test('taps: a request that would be any tap\'s proves nothing beside an answer either', { skip: why }, async () =>
