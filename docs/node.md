@@ -104,12 +104,11 @@ t.check(findings.length === 0, 'nothing wrong with the layout');
 
 Each finding is `{ id, kind, selector, name, box, detail }`, and `by`, the
 other element, where there are two. `id` is the kind, for some how (`cut
-across`), and the selectors, so
-the same fault has the same one at another width and in another run, as
-long as the page's elements are the same; `selector` is Playwright's
-(`>>` goes into a shadow root); `box` is in the viewport, as
-`boundingBox()` is. Neither `name`
-nor `detail` ever has what's typed in a field.
+across`), and the selectors, so the same fault has the same one at another
+width and in another run, as long as the page's elements are the same;
+`selector` is Playwright's (`>>` goes into a shadow root, and `css:light=`
+keeps out of one); `box` is in the viewport, as `boundingBox()` is. Neither
+`name` nor `detail` ever has what's typed in a field.
 
 | Kind | What it finds | What it lets be |
 |---|---|---|
