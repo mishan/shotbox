@@ -436,9 +436,12 @@ test('shoot: draws what comes with a scroll, and what was opened as it is', { sk
 
 test('shoot: a page longer than the window is drawn at its text size', { skip: why }, async () =>
 {
-    const { out, views } = await run({ a: `<style>body { font-size: 1rem }</style>${words(60)}` }, { textSizes: [100, 200] });
-    const [plain, large] = await Promise.all(views.map(async (v) => (await fs.readFile(path.join(out, v.file))).readUInt32BE(20)));
-    assert.ok(plain > 900 && large > 1.5 * plain, `${plain} px, ${large} px`);
+    const page = (size) => ({ a: `<style>html { font-size: ${size} } body { font-size: 1rem }</style><b class="who">Ann</b>${words(60)}<p style="height:10vh;background:teal">Low</p>` });
+    const mask = [{ selector: '.who', reason: 'who is on' }];
+    const [large, pixels] = await Promise.all([run(page('medium'), { mask, textSizes: [200] }), run(page('32px'), { mask })]);
+    const [a, b] = await Promise.all([large, pixels].map((r) => fs.readFile(path.join(r.out, r.views[0].file ?? 'views.json'))));
+    assert.ok(a.readUInt32BE(20) > 4000);
+    assert.ok(a.equals(b), large.text);
 });
 
 test('before-after: a page that couldn\'t be drawn is said at the top', { skip: why }, async () =>

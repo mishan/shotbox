@@ -22,7 +22,7 @@ import path from 'node:path';
 import { compare } from './compare-page.mjs';
 import { inspect, network, sum } from './doubts.mjs';
 import { SEED } from './frames.mjs';
-import { checkPages, enlarge, enlarged, load, tabs, views as viewsOf, why, within } from './visit.mjs';
+import { checkPages, enlarge, enlarged, load, sizeIs, tabs, views as viewsOf, why, within } from './visit.mjs';
 
 /* A WebP's side is 16,383 at most. */
 const TALLEST = 16000;
@@ -190,16 +190,30 @@ export async function shoot (context, pages, {
         const { page } = tab;
         const tall = await within(page.evaluate(() => Math.max(document.documentElement.scrollHeight, innerHeight)));
         const wide = await within(page.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)));
-        const shot = () => within(page.screenshot({ fullPage: true, scale: 'css', animations: 'disabled', caret: 'hide',
+        const shot = (style) => within(page.screenshot({ fullPage: true, scale: 'css', animations: 'disabled', caret: 'hide', style,
             clip: { x: 0, y: 0, width: wide, height: Math.min(tall, TALLEST) },
             mask: masks.map((m) => page.locator(m.selector)), maskColor: '#888' }));
-        /* A picture of more than the window puts the text size back to 100%. */
+        /* For a picture of more than the window Chromium puts the text size
+           back to 100%. It's set again until that's taken, and a page drawn at
+           another size is left blank, so that none such is taken for it. */
+        const none = tab.chrome && view.textSize !== 100 && (tall > view.height || wide > view.width) ? await shot(':root { display: none !important }') : null;
         const take = async () =>
         {
-            await enlarged(tab, view);
-            const png = await shot();
-            await enlarge(tab, view);
-            return png;
+            if (!none)
+                return shot();
+            for (let n = 0; n < TRIES; n++)
+            {
+                let done = false;
+                const taken = shot(`@media ${sizeIs(view).map((q) => `not all and ${q}`).join(', ')} { :root { display: none !important } }`).finally(() => { done = true; });
+                taken.catch(() => {});
+                while (!done)
+                    await enlarge(tab, view);
+                const png = await taken;
+                await enlarge(tab, view);
+                if (!none.equals(png))
+                    return png;
+            }
+            throw new Error(`its text didn't stay at ${view.textSize}%`);
         };
         view.cut = tall > TALLEST;
         if (view.cut)
@@ -277,6 +291,7 @@ export async function shoot (context, pages, {
         const png = await picture(of, tab, view, masks, doubts);
         for (const { selector, reason } of masks)
             covered.push({ selector, reason, boxes: await boxes(page, selector) });
+        await enlarged(tab, view);
         const hidden = covered.flatMap((m) => m.boxes);
         arrived();
         const found = await within(page.evaluate(inspect, { masks: hidden, inner: false, seen })).catch(async () =>

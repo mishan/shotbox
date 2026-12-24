@@ -110,13 +110,16 @@ export const enlarge = async ({ chrome }, { textSize }) =>
         await within(chrome.send('Page.setFontSizes', { fontSizes: { standard: pixels(16, textSize), fixed: pixels(13, textSize) } }));
 };
 
-/* That the browser's text size is still the view's, as other things set it
-   back. An `em' in a media query is that size, whatever the page's styles. */
-export const enlarged = async ({ page, chrome }, { textSize }) =>
+/* Media queries that all match at a text size and not at others: an `em' in
+   one is the browser's own size, whatever the page's styles. */
+export const sizeIs = ({ textSize }) => [`1em - ${pixels(16, textSize) + 0.5}px`, `${pixels(16, textSize) - 0.5}px - 1em`]
+    .map((over) => `(min-width: calc((${over}) * 1e6))`);
+
+/* Other things than this set it too. */
+export const enlarged = async ({ page, chrome }, view) =>
 {
-    if (chrome && !await within(page.evaluate((px) => [`1em - ${px + 0.5}px`, `${px - 0.5}px - 1em`]
-        .every((over) => matchMedia(`(min-width: calc((${over}) * 1e6))`).matches), pixels(16, textSize))))
-        throw new Error(`its text didn't stay at ${textSize}%`);
+    if (chrome && !await within(page.evaluate((all) => all.every((q) => matchMedia(q).matches), sizeIs(view))))
+        throw new Error(`its text didn't stay at ${view.textSize}%`);
 };
 
 /* The page of a view, loaded, still and, if it's to be, opened. Throws if it
