@@ -302,10 +302,16 @@ These are `unclear` too: a click that arrives with neither `request` nor
 `answered` given; a target whose words changed under the finger; a page that
 acts before the click, as the finger comes down or, on `pointerup` or
 `touchend`, as it's lifted (one that then keeps the click back can come out
-`swallowed`); with no `answered`, a request that left too close to the click
-to tell which was first, or on a page with a clock of its own (Playwright's
-`page.clock`); and what a service worker answered, which may never have been sent
-(`serviceWorkers: 'block'` in the context keeps them out).
+`swallowed`); a page that was left before the tap was settled; and what a
+service worker answered, which may never have been sent (`serviceWorkers:
+'block'` in the context keeps them out).
+
+A request counts only if it's known to have left after the click. With
+Playwright's `page.clock` installed a page can't say when the click was, so
+there every tap with a `request` that was sent is `unclear`: go by
+`answered` alone. A request within 0.03 ms of the click is `unclear` too. A
+page is told the time to 0.1 ms, so one sent on `mouseup`, just before the
+click, can still pass for the click's, but none in 2,880 did.
 
 What it doesn't notice:
 

@@ -58,6 +58,8 @@ before(async () =>
             return;
         if (to)
             return res.writeHead(303, { location: to }).end();
+        if (pathname === '/buy/slow')
+            return setTimeout(() => res.end('ok'), 200);
         if (pathname === '/buy/cut')
         {
             res.writeHead(200, { 'content-length': 100 }).write('half');
@@ -575,16 +577,91 @@ test('taps: a request that left before the click is not the click\'s', { skip: w
     }
 });
 
-test('taps: on a page with a clock of its own, a request alone is not known to be the click\'s', { skip: why }, async () =>
+test('taps: on a page with Playwright\'s clock, no request is known to be the click\'s', { skip: why }, async () =>
 {
-    for (const [handler, options, outcome] of [['onpointerup', { answered: undefined }, 'unclear'], ['onclick', { answered: undefined }, 'unclear'], ['onclick', {}, 'answered']])
-        await on(`${shop('a')}<script>buy = () => {}; $('button').${handler} = () => { send('a').then(() => sold('a')) }</script>`, async (page) =>
+    const alone = { request: undefined };
+    for (const [handler, options, outcome] of [['onpointerup', {}, 'unclear'], ['onpointerup', { answered: undefined }, 'unclear'], ['onclick', {}, 'unclear'],
+        ['onclick', { answered: undefined }, 'unclear'], ['onclick', alone, 'answered'], ['ondblclick', {}, 'ignored']])
+        await on(`${shop('a')}<script>buy = () => {}; $('button').${handler} = () => { send('slow').then(() => sold('a')); send('a') }</script>`, async (page) =>
         {
             await page.clock.install();
             await page.reload();
             const r = await taps(page, { target: 'button', ...QUICK, ...ALL, ...options });
             assert.deepEqual(outcomes(r), [outcome], `${handler}: ${r.text}`);
+            if (outcome === 'unclear')
+                assert.match(r.taps[0].why, /page\.clock/);
         });
+});
+
+/* A page whose every question, and those of what it gives, waits for `ask'. */
+const asking = (page, ask) =>
+{
+    const KINDS = /^_?(Page|BrowserContext|CDPSession|Locator|ElementHandle|JSHandle|Frame)\d*$/, wrapped = new Map(), raw = new Map();
+    const bare = (v) => Array.isArray(v) ? v.map(bare) : raw.get(v) ?? v;
+    const wrap = (v) =>
+    {
+        if (Array.isArray(v))
+            return v.map(wrap);
+        if (!KINDS.test(v?.constructor?.name))
+            return v;
+        if (!wrapped.has(v))
+        {
+            const w = new Proxy(v, { get (o, name)
+            {
+                if (typeof o[name] !== 'function')
+                    return o[name];
+                const call = (args) => o[name](...args.map(bare));
+                return /^(evaluate|evaluateHandle|elementHandles|ownerFrame|dispose|newCDPSession|send|waitForLoadState)$/.test(name)
+                    ? async (...args) => { await ask(name); return wrap(await call(args)); } : (...args) => wrap(call(args));
+            } });
+            wrapped.set(v, w);
+            raw.set(w, v);
+        }
+        return wrapped.get(v);
+    };
+    return wrap(page);
+};
+
+test('taps: a page left before or during any step is unclear or done, and never a throw', { skip: why }, async () =>
+{
+    const left = (step, during) => on(shop('a'), async (page) =>
+    {
+        let n = 0, going, where = '';
+        const watched = asking(page, async (name) =>
+        {
+            if (++n !== step)
+                return;
+            where = `${during ? 'during' : 'before'} step ${step}, ${name}`;
+            going = page.goto(page.url());
+            going.catch(() => {});
+            if (!during)
+                await going;
+        });
+        const r = await taps(watched, { target: 'button', ...QUICK, ...ALL }).catch((e) => assert.fail(`${where}: ${e.message}`));
+        await going?.catch(() => {});
+        if (r.taps[0].outcome === 'answered')
+            assert.equal(r.taps[0].requests.length, 1, where);
+        else
+            assert.deepEqual(outcomes(r), ['unclear'], `${where}: ${r.text}`);
+        return where && r.taps[0].outcome;
+    });
+
+    const all = [];
+    for (let step = 1; step <= 40; step += 5)
+        all.push(...await Promise.all([0, 1, 2, 3, 4].flatMap((n) => [left(step + n, false), left(step + n, true)])));
+    assert.ok(all.filter((o) => o === 'unclear').length > 4 && all.includes('answered'), `${all}`);
+});
+
+test('taps: what was tapped is let go of', { skip: why }, async () =>
+{
+    await on(shop('a'), async (page) =>
+    {
+        assert.deepEqual(outcomes(await taps(page, { target: 'button', ...QUICK, ...ALL })), ['answered']);
+        await page.evaluate(() => { window.was = new WeakRef(document.querySelector('button')); document.querySelector('ul').remove(); });
+        const chrome = await page.context().newCDPSession(page);
+        await chrome.send('HeapProfiler.collectGarbage');
+        assert.equal(await page.evaluate(() => window.was.deref() === undefined), true);
+    });
 });
 
 test('taps: a request that would be any tap\'s proves nothing beside an answer either', { skip: why }, async () =>
@@ -653,16 +730,23 @@ test('taps: a page that answers too late to start on is left as it was', { skip:
             const real = window[name];
             window[name] = function (...args) { n += by; return real.apply(this, args); };
         }</script>`;
-    await on(listening, async (page) =>
-    {
-        const held = page.evaluate(() => new Promise((ok) => setTimeout(() => { const end = Date.now() + 1800; while (Date.now() < end); ok(); }, 30)));
-        await new Promise((ok) => setTimeout(ok, 200));
-        await assert.rejects(taps(page, { target: 'button', ...QUICK, ...ALL }), /didn't answer in 1000 ms/);
-        await held;
-        await new Promise((ok) => setTimeout(ok, 500));
-        assert.equal(await page.evaluate('n'), 0);
-        assert.deepEqual(outcomes(await taps(page, { target: 'button', ...QUICK, ...ALL })), ['answered']);
-    });
+    for (const at of ['evaluate', 'evaluateHandle'])
+        await on(listening, async (page) =>
+        {
+            let held;
+            const watched = asking(page, async (name) =>
+            {
+                if (name !== at || held)
+                    return;
+                held = page.evaluate(() => new Promise((ok) => setTimeout(() => { const end = Date.now() + 1800; while (Date.now() < end); ok(); }, 30)));
+                await new Promise((ok) => setTimeout(ok, 200));
+            });
+            await assert.rejects(taps(watched, { target: 'button', ...QUICK, ...ALL }), /didn't answer in 1000 ms/, at);
+            await held;
+            await new Promise((ok) => setTimeout(ok, 500));
+            assert.equal(await page.evaluate('n'), 0, at);
+            assert.deepEqual(outcomes(await taps(page, { target: 'button', ...QUICK, ...ALL })), ['answered']);
+        });
 });
 
 test('taps: without a key, the request of one like it is not a dead one\'s', { skip: why }, async () =>
