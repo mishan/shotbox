@@ -58,11 +58,11 @@ if "ticks" in sys.argv:
     box.add(tick)
 w = Gtk.Window(title="expect")
 w.add(box)
-if "moves" in sys.argv:   # once, as it's hovered
-    def moves(b, e):
-        b.disconnect(entered)
-        GLib.timeout_add(500, w.move, 300, 100)
-    entered = box.get_children()[0].connect("enter-notify-event", moves)
+places = {"moves": [(300, 100)], "dodges": [(300, 100), (0, 0)] * 50}.get(sys.argv[-1], [])
+def moves(b, e):   # as it's hovered
+    if places:
+        GLib.timeout_add(500, w.move, *places.pop(0))
+box.get_children()[0].connect("enter-notify-event", moves)
 w.connect("destroy", Gtk.main_quit)
 w.show_all()
 Gtk.main()
@@ -121,7 +121,9 @@ with tempfile.TemporaryDirectory() as tmp:
             ("a screen that ticks", [*live, "--expect-change"], ["live,dead", "ticks"],
              (2, "nothing was clicked", 0)),
             *([] if wayland else [("a window that moves as it's hovered", [
-                *live, "--window", "expect", "--expect-change"], ["live,dead", "moves"], (0, "", 1))]),
+                *live, "--window", "expect", "--expect-change"], ["live,dead", "moves"], (0, "", 1)),
+                ("one that moves each time", [*live, "--window", "expect", "--expect-change"],
+                 ["live,dead", "dodges"], (2, "nothing was clicked", 0))]),
             ("no such window", [*live, "--window", "nosuch", "--expect-change"], ["live,dead"],
              (2, "nosuch", 0)),
             ("with --hold", [*live, "--hold", "1", "--expect-change"], ["live,dead"],
