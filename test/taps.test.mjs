@@ -711,6 +711,20 @@ test('taps: a page that never stays leaves its taps unclear', { skip: why }, asy
     assert.match(r.taps[1].why, /the page was left/);
 });
 
+test('taps: what the page sends as the run ends is not waited for, nor held against a tap', { skip: why }, async () =>
+{
+    let disposed = 0, sent = 0;
+    const r = await on(shop('slow'), (page) =>
+    {
+        page.on('request', () => { sent++; });
+        /* The button's handle is let go of, and then, at the end, the page's. */
+        const watched = asking(page, async (name) => { if (name === 'dispose' && ++disposed === 2) await page.evaluate(() => { send('slow'); }); });
+        return taps(watched, { target: 'button', ...QUICK, ...ALL });
+    });
+    assert.equal(sent, 2);
+    assert.deepEqual(outcomes(r), ['answered'], r.text);
+});
+
 test('taps: what was tapped is let go of', { skip: why }, async () =>
 {
     await on(shop('a'), async (page) =>

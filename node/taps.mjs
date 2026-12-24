@@ -303,7 +303,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
     const kept = pasts.get(page) ?? [], past = kept.map((t) => Object.assign(t, { past: true })), keyed = String(key);
     pasts.set(page, kept);
     const limit = Math.max(wait, CLICK_MS), start = Date.now();
-    let watch, chrome, over = false, failed = null, crash;
+    let watch, chrome, settled = false, over = false, failed = null, crash;
     const crashed = new Promise((ok) => { crash = () => ok(STUCK); });
 
     /* A page that's frozen or crashed answers nothing, ever. */
@@ -411,7 +411,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
                     fits: (t, n = t.n) => Boolean(t.aim) && says(t, n) };
         /* Where it's sent on to is part of its answer, not another request. */
         const from = byReq.get(req.redirectedFrom());
-        if (!from)
+        if (!from && !settled)
             sent.push(r);
         byReq.set(req, from ?? r);
     };
@@ -658,6 +658,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         last ??= Date.now();
         while (!failed && !all.at(-1)?.stuck && Date.now() - last < limit && verdicts().some(([, , more]) => more))
             await sleep(POLL_MS);
+        settled = true;
         /* It may have frozen with nothing left to ask it. */
         if (!failed && !all.at(-1)?.stuck)
             await within(watch.evaluate(() => 0), END_MS).catch((e) => { if (e === STUCK) stuck(all.at(-1)); });
