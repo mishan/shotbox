@@ -1,0 +1,111 @@
+/*
+ * Copyright (C) 2026 Misha Nasledov <misha@nasledov.com>
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+/*
+ * visit.mjs -- a list of pages, each at its widths, themes and text sizes:
+ * what sweep() and shoot() both go over.
+ */
+
+import { stripVTControlCharacters } from 'node:util';
+
+/* How long what's moving gets to stop. */
+const STILL_MS = 3000;
+
+export const each = (list, key) => [...new Set(list.map(key))];
+
+export const settle = (page) => page.evaluate(async (most) =>
+{
+    const late = new Promise((ok) => setTimeout(ok, most));
+
+    /* What a scroll or a load sets off starts with the next frame. */
+    await Promise.race([late, new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))]);
+    const ends = document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity);
+
+    await Promise.race([late, Promise.all([document.fonts.ready, ...ends.map((a) => a.finished.catch(() => {}))])]);
+}, STILL_MS);
+
+/* Refuses, as `who', what can't work. `lists' may not be empty: nothing
+   looked at would be nothing wrong, and saved as that. */
+export const checkPages = (who, context, pages, textSizes, lists) =>
+{
+    if (!pages.length || each(pages, (p) => p.name).length !== pages.length)
+        throw new TypeError(`${who}: pages need names of their own: ${pages.map((p) => p.name).join(', ')}`);
+    for (const [what, list] of Object.entries({ ...lists, textSizes }))
+        if (list?.length === 0)
+            throw new TypeError(`${who}: ${what} is empty`);
+    if (textSizes.some((t) => t !== 100) && [context, ...pages.flatMap((p) => p.context ?? [])]
+        .some((c) => (c.browser()?.browserType().name() ?? 'chromium') !== 'chromium'))
+        throw new TypeError(`${who}: only Chromium lets a text size be set`);
+};
+
+export const views = (pages, { widths, themes, textSizes }) =>
+    pages.flatMap((p) => textSizes.flatMap((textSize) => themes.flatMap((theme) =>
+        widths.map((width) => [p, { page: p.name, width, theme, textSize }]))));
+
+/* A tab for each context, so for each person signed in, and `ready' done to
+   each once. */
+export const tabs = (textSizes, ready = async () => {}) =>
+{
+    const open = new Map();
+
+    return {
+        async of (context)
+        {
+            if (!open.has(context))
+            {
+                const page = await context.newPage();
+                try
+                {
+                    await ready(page);
+                    open.set(context, { page, chrome: textSizes.some((t) => t !== 100) && await context.newCDPSession(page) });
+                }
+                catch (e)
+                {
+                    await page.close();
+                    throw e;
+                }
+            }
+            return open.get(context);
+        },
+        close: () => Promise.all([...open.values()].map(({ page }) => page.close())),
+    };
+};
+
+export const why = (e) => stripVTControlCharacters(e.message).split('\n')[0];
+
+/* The page of a view, loaded, still and, if it's to be, opened. Throws if it
+   isn't the page asked for. */
+export const load = async ({ page, chrome }, p, view, height) =>
+{
+    const { width, theme, textSize } = view;
+
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: theme });
+    if (chrome)
+        await chrome.send('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * textSize / 100), fixed: Math.round(13 * textSize / 100) } });
+
+    /* From elsewhere, or an address with a # in it wouldn't load again. */
+    await page.goto('about:blank');
+    const answer = await page.goto(p.url);
+    let first = answer?.request();
+    while (first?.redirectedFrom())
+        first = first.redirectedFrom();
+    if (answer && !answer.ok())
+        throw new Error(`answered ${answer.status()}`);
+    await settle(page);
+    /* A sign-in page has none of the faults of the page asked for. */
+    const asked = new URL(first?.url() ?? page.url()), came = new URL(page.url()), hash = /#.*/.exec(p.url)?.[0];
+    /* What it asks for may be used and taken off, but not changed. */
+    const other = [...asked.searchParams].some(([k]) => came.searchParams.has(k)
+        && JSON.stringify(asked.searchParams.getAll(k)) !== JSON.stringify(came.searchParams.getAll(k)));
+    if (asked.host !== came.host || asked.pathname !== came.pathname || other || hash && hash !== came.hash)
+        throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.search}${came.hash}`);
+    if (p.open)
+    {
+        await p.open(page, view);
+        await settle(page);
+    }
+};
