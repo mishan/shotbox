@@ -856,7 +856,8 @@ def tab_walk(key="Tab", most=50, window=None, settle=2.0, timeout=10, visible=Fa
     reached and the text view are only those in the window's web documents
     (but the documents), though the walk goes through the browser's own
     controls too, and a trap on a web document with nothing in the page it
-    never reached is a cycle; a window with no web document is refused."""
+    never reached is a cycle; a window with no web document is refused. A
+    window behind a modal window of its program is refused too."""
     Atspi = atspi()
     screen = Screen()
 
@@ -876,7 +877,15 @@ def tab_walk(key="Tab", most=50, window=None, settle=2.0, timeout=10, visible=Fa
             time.sleep(0.05)
 
     if window:
-        tab_read(Atspi, window, timeout, screen=screen, tops=True)
+        tops = tab_read(Atspi, window, timeout, screen=screen, tops=True)
+        ids = {ident(t) for _, t in tops}
+        # Keys go to a modal window, not to the others of its program.
+        front = next((f for f in (modal_window(Atspi, app) for app in {
+            ident(a): a for a, _ in tops}.values()) if f and f._id not in ids), None)
+        if front:
+            screen.close()
+            raise SessionError(f"behind {front.line()}, a modal window, which has the keys: "
+                               "close it, or walk it")
     docs = document and [n.path + "/" for _, n in tab_read(Atspi, window, timeout, screen=screen)
                          if n._role == Atspi.Role.DOCUMENT_WEB]
     if document and not docs:
@@ -2141,9 +2150,10 @@ def for_contrast(Atspi, nodes):
     """Note on each of `nodes` (windowed()), read live, what contrast reads
     of it but the walk's: on a window's node, its program's toolkit, and
     the name of a modal window of that program, which shuts it off
-    ("shut_by"), unless it's that one; "switch", on GTK 3's switch; and on
-    a page's node showing, its text ("contents"), or for a field only
-    whether anything's in it ("filled"): what's typed in one isn't kept."""
+    ("shut_by"), unless it's that one; "switch", on GTK 3's switch; on a
+    read-only text view outside a page, whether anything's in it
+    ("filled"); and on a page's node showing, its text ("contents"), or for
+    a field only whether anything's in it: what's typed in one isn't kept."""
     fronts = {}
     for i, n in enumerate(nodes):
         if n._win == i:
@@ -2158,6 +2168,10 @@ def for_contrast(Atspi, nodes):
                 n["_shut_by"] = fronts[bus].name
         if gtk3_switch(Atspi, n):
             n["_switch"] = True
+        if n._showing and n.role == "text" and "editable" not in n.states and (
+                "/document web[" not in n.path) and (contents(Atspi, n) or "").replace(
+                    "\ufffc", "").strip():
+            n["_filled"] = True
         if n._showing and "/document web[" in n.path:
             text = contents(Atspi, n) or ""
             if "editable" not in n.states and text:
@@ -2358,9 +2372,11 @@ def contrast(window=None, text=4.5, graphics=3.0, edges=None, timeout=10, ignore
         return out
 
     def kind(n):
-        # A canvas's fallback text isn't what it draws.
+        # A canvas's fallback text isn't what it draws, nor a text view's
+        # name, which draws nothing when nothing's in it.
         if (not n._showing or not (n.name or wording(n)) or "editable" in n.states
                 or re.search(r"/document web\[\d+\]/(.*/)?canvas\[\d+\](/|$)", n.path)
+                or n.role == "text" and "/document web[" not in n.path and not n.get("_filled")
                 or disabled(n)
                 or n.role in textless or n.get("_switch")):
             return None
@@ -4769,9 +4785,10 @@ def read(argv):
     return 0 if how == "cycle" and not hidden and not (a.reach_all and missed) else 1
 
 
-def walk_lines(key, most, seen, how, missed, began, focus="shotbox focus"):
+def walk_lines(key, most, seen, how, missed, began, focus="shotbox focus", more="--max"):
     """What a walk found, a line each, as `shotbox a11y tabwalk` says it;
-    `focus`, how to give a window the keyboard, for whoever reads it."""
+    `focus`, how to give a window the keyboard, and `more`, how to allow
+    more presses, for whoever reads it."""
     def marked(n):
         said = []
         if unseen(n):
@@ -4791,15 +4808,15 @@ def walk_lines(key, most, seen, how, missed, began, focus="shotbox focus"):
     lines = [f"began in {marked(began)}"] if began else []
     lines += [marked(n) for n in seen]
     lines += [f"not reached by {key}: {n.line()}" for n in missed]
-    lines.append(walk_end(key, most, seen, how, missed, focus, began))
+    lines.append(walk_end(key, most, seen, how, missed, focus, began, more))
     hidden = [n for n in seen if unseen(n)]
     if hidden:
         lines.append(f"focus not shown on {len(hidden)}")
     return lines
 
 
-def walk_end(key, most, seen, how, missed, focus="shotbox focus", began=None):
-    """How a walk ended, as a line."""
+def walk_end(key, most, seen, how, missed, focus="shotbox focus", began=None, more="--max"):
+    """How a walk ended, as a line; `more`, how to allow more presses."""
     tried = seen[-1].get("tried") if seen else None
     # The key itself is tried first in a web page's, and is the one it takes.
     others = [k for k in tried or [] if k != key]
@@ -4817,7 +4834,8 @@ def walk_end(key, most, seen, how, missed, focus="shotbox focus", began=None):
         "closed": f"stopped: after {tried and tried[-1]}, the text view isn't there",
         "unfocused": "no node has the focus to begin with: give the window the keyboard "
                      f"({focus})",
-        "max": f"not round again after {most}{unreached}",
+        "max": f"not round again after {most} press{'es' * (most != 1)} ({more} for more)"
+               f"{unreached}",
     }[how]
 
 if __name__ == "__main__":

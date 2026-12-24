@@ -879,7 +879,8 @@ class Screen:
         if got["end"] != "cycle":
             where = f", on {seen[-1].line()}" if seen and got["end"] == "trap" else ""
             self.fail(walk_end(key, most, seen, got["end"], [],
-                               began=got["began"] and Node(got["began"])) + where)
+                               began=got["began"] and Node(got["began"]), more="a bigger most")
+                      + where)
         hidden = [n for n in seen if unseen(n)]
         if hidden:
             self.fail("the focus doesn't show on " + "; ".join(n.line() for n in hidden))
@@ -887,7 +888,7 @@ class Screen:
             self.fail(f"{key} never reaches " + "; ".join(Node(n).line() for n in got["unreached"]))
         return seen
 
-    def check(self, window, skip=(), known=(), edges=None, key="Tab", most=50, timeout=10):
+    def check(self, window, skip=(), known=(), edges=None, key="Tab", most=100, timeout=10):
         """What a11y_lint, contrast (with `edges`) and tab_walk (`visible`,
         by `key`, `most` presses) find wrong in `window`, which gets the
         focus, together: a dict of `problems`, nodes each with its `check`
@@ -901,7 +902,8 @@ class Screen:
         check: one with nothing wrong has neither `problems` nor
         `unchecked`."""
         from . import check
-        return check.check(self, window, skip, known, edges, key, most, timeout)
+        return check.check(self, window, skip, known, edges, key, most, timeout,
+                           more="a bigger most")
 
     def speak(self, keys=None, window=None, most=50):
         """What Orca, a screen reader, says as keys move the focus: with

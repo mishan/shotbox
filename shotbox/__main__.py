@@ -561,8 +561,8 @@ def cmd_check(argv):
                    help="contrast: also a button's or field's edge against what's round it, at "
                         "least this (3 is WCAG's)")
     p.add_argument("--key", default="Tab", metavar="CHORD", help="focus: the key to press (Tab)")
-    p.add_argument("--max", type=int, default=50, metavar="N",
-                   help="focus: at most this many presses (50)")
+    p.add_argument("--max", type=int, default=100, metavar="N",
+                   help="focus: at most this many presses (100)")
     p.add_argument("--timeout", type=seconds, default=30, metavar="SECS",
                    help="how long to wait for the window, and for a program to answer (30)")
     p.add_argument("--json", action="store_true",
@@ -575,7 +575,7 @@ def cmd_check(argv):
     known = checks.known(a.known) if a.known else []
 
     def look(screen):
-        return screen.check(a.window, a.skip, known, a.edges, a.key, a.max, a.timeout)
+        return checks.check(screen, a.window, a.skip, known, a.edges, a.key, a.max, a.timeout)
     if not starts:
         try:
             screen = inside()

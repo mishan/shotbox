@@ -15,9 +15,9 @@ below find wrong in that window:
 ```
 $ shotbox check --window Calculator -- gnome-calculator
 5 problems: 3 name, 1 contrast, 1 focus
-name      .../list[0]: focusable list with no name
+name      list "" [focusable] @12,96 336x220: focusable list with no name
 ...
-focus     text "" [focusable, focused, editable]: focus not shown: 52 pixels changed, 360 needed
+focus     text "" [focusable, focused, editable] @12,40 336x34: focus not shown: 52 pixels changed, 360 needed
 9 not measured, 3 not reached
 ```
 
@@ -30,7 +30,8 @@ walked at a time.
 - **It exits** 0 with nothing wrong, 1 with a problem, and 2 if a check
   couldn't be done, or not wholly: a program that didn't answer or has
   no accessible window, no text or icon that could be measured, a walk
-  that isn't round in `--max` presses. The rest is still said. `--json`
+  that isn't round in `--max` presses (100), a window behind a modal
+  window, which has the keys. The rest is still said. `--json`
   exits the same.
 - **What doesn't fail is counted** on the last line: what couldn't be
   measured, what's behind a dialog, controls Tab didn't reach. `--json`
@@ -466,6 +467,9 @@ lack the keyboard (`shotbox focus` gives it). It stops:
 - when a press leaves no node with the focus, exit 1;
 - after `--max` presses, exit 1.
 
+A window behind a modal window of its program isn't walked, as the keys
+go to the modal one: it fails, naming it.
+
 A text view one writes in (editable, multi-line) takes Tab for itself
 and types a tab, as it should: what WCAG asks is that something gets
 the focus out. So the walk doesn't press Tab there, which would change
@@ -765,7 +769,8 @@ and later's, whose text is measured where it's found
   text, and what WCAG asks of it, its parts against what's round them,
   isn't anything in its own box: it's left out, and so is GTK 3's
   switch, which it calls a toggle button. Its label, if it has one, is
-  measured as text.
+  measured as text. A text view with nothing in it is left out too: it
+  doesn't draw its name.
 - A node that can't be placed fails ("not measured"), and so does text
   whose bounds on the screen are one color ("not seen"): text the color
   of its background, and a control, text or icon, of one color. For a

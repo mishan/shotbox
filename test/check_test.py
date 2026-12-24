@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -17,6 +18,7 @@ from shotbox import __main__ as cli, xtest  # noqa: E402
 from shotbox.check import known  # noqa: E402
 from shotbox.screen import Screen, SessionError  # noqa: E402
 from shotbox.session import Session  # noqa: E402
+from shotbox.x import windows as x_windows  # noqa: E402
 
 sb, app, fails = sys.argv[1], str(here / "a11y_app.py"), 0
 tmp = tempfile.TemporaryDirectory()
@@ -82,8 +84,9 @@ for text, want in [
 FOUND = ["name"] * 3 + ["contrast", "focus"]
 st, out, err = run("check", "--window", "a11y-test", "--", app, "faint")
 ok(st == 1 and out.startswith("5 problems: 3 name, 1 contrast, 1 focus\n")
-   and [line.split()[0] for line in out.splitlines()[1:6]] == FOUND,
-   "each problem a line, after how many", (st, out, err))
+   and [line.split()[0] for line in out.splitlines()[1:6]] == FOUND
+   and 'label "Faint words" @' in out,
+   "each problem a line, of its control, after how many", (st, out, err))
 
 listed.write_text('# Why.\nname: with no name\ncontrast: ^label "Faint words"\nfocus: ^panel ""\nname: nowhere')
 st, got, err = check("--known", str(listed), cmd=(app, "faint"))
@@ -141,6 +144,8 @@ for what, args, cmd, window, unchecked in [
     st, got, err = check(*args, cmd=cmd, window=window)
     ok(st == 2 and got and list(got["unchecked"]) == unchecked and got["problems"] == [],
        f"{what}: 2, not 0", (st, got, err))
+    if "--max" in args:
+        ok("--max" in got["unchecked"]["focus"], "a walk cut short says how to go further", got)
 
 # When the window goes can't be timed from here, so the walk is told it has.
 real = Screen.focus_window
@@ -194,6 +199,65 @@ with lasting(sys.executable, "-c", two) as name:
         run("--session", name, "wait", "window", title)
     got = run("--session", name, "check", "--window", "same.*")
 ok(got[0] == 2 and "2 windows match" in got[2], "two windows matched: 2, naming them", got)
+
+# A program's name, set, names its tooltip's window too, which isn't a second.
+tipped = """
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk
+GLib.set_application_name("tipped")
+Gtk.Window(title="tipped", default_width=300, default_height=200,
+           child=Gtk.Button(label="Tipped", tooltip_text="A tip")).present()
+GLib.MainLoop().run()
+"""
+with Session(a11y=True) as s:
+    s.spawn([sys.executable, "-c", tipped])
+    s.wait_window("tipped")
+    for at in (140, 150):
+        s.move(at, at - 50)
+        time.sleep(1)
+    shown = [w for w in x_windows(s.env) if w[1] == "tipped" and w[2] > 1]
+    try:
+        got = s.check("tipped", skip=["contrast", "focus"])
+    except SessionError as e:
+        got = {"unchecked": str(e)}
+ok(len(shown) == 2 and got["unchecked"] == {}, "a tooltip named as its window is: one window", (shown, got))
+
+# Nothing's drawn in a text view with nothing in it, whatever it's named.
+empty = """
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+box.append(Gtk.Label(label="News"))
+for text in ("", "Some words"):
+    view = Gtk.TextView(editable=False)
+    view.get_buffer().set_text(text)
+    view.update_property([Gtk.AccessibleProperty.LABEL], ["Unread news"])
+    view.set_size_request(300, 90)
+    box.append(view)
+Gtk.Window(title="empty", child=box).present()
+GLib.MainLoop().run()
+"""
+st, got, err = check("--skip", "name", "--skip", "focus", cmd=(sys.executable, "-c", empty), window="empty")
+ok(st == 0 and got["problems"] == [] and got["counts"]["not measured"] == 1,
+   "an empty text view isn't measured, but one with text is looked at", (st, got, err))
+
+# Keys go to a modal dialog, not the window behind it, so it can't be walked.
+behind = """
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk
+w = Gtk.Window(title="behind", child=Gtk.Button(label="Behind"), default_width=300)
+w.present()
+d = Gtk.Window(title="Settings", modal=True, transient_for=w, child=Gtk.Button(label="Close"))
+d.present()
+GLib.MainLoop().run()
+"""
+st, got, err = check("--skip", "name", "--skip", "contrast", cmd=(sys.executable, "-c", behind),
+                     window="behind")
+ok(st == 2 and got["problems"] == [] and "Settings" in got["unchecked"].get("focus", ""),
+   "a window behind a modal dialog isn't walked: 2, naming the dialog", (st, got, err))
 
 st, got, err = check(cmd=("sh", "-c", "echo boom; exit 3"))
 ok(st == 2 and "status 3" in err and "boom" in err, "a program that exits: 2, with what it said", (st, err))
