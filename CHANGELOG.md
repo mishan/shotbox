@@ -17,6 +17,12 @@
 
 ### Added
 
+- `shotbox check --window RE -- COMMAND` says in one report what `a11y
+  lint`, `a11y contrast` and `a11y tabwalk --visible` find wrong in a
+  program's window, or with no COMMAND, in one of the session it's run
+  in. It exits 2, not 0, where something couldn't be checked, and the
+  same with `--json`. `--known FILE` lists problems that don't fail, each
+  with why. `Screen.check()` does it in Python.
 - `a11y lint --from FILE` lints a tree saved with `a11y tree --json`, with
   no session, display or PyGObject: the same lines, JSON and exit status
   as live. `shotbox.a11y.lint(nodes)` does it in Python. For it, `a11y
@@ -59,6 +65,10 @@
 
 ### Fixed
 
+- What's typed in an entry is read in GTK 4 before 4.20 (Debian 13's and
+  Ubuntu 24.04's), a password as its dots. It was taken for empty, so
+  `wait node --value` never matched one, and `a11y contrast` didn't look
+  for its text.
 - `flicker` failed with a traceback when it took no picture, or when the
   window it watched changed size; it now says so, exit 2.
 - `wait idle` passed after a single look that listed no window, so a busy
