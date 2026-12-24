@@ -237,28 +237,56 @@ folders, with its pictures beside it. It asks nothing of the network, so the
 folder can be zipped, or put on any static server.
 
 The page has what couldn't be drawn on both sides at the top, a new page and
-one that's gone among it, then each page that changed, the most changed
-first, cropped to the change. A tap or a swipe flips it in place; there's a
-slider, and side by side on a wide screen. What didn't change is a number
-with the list behind it. How much is the pixels that differ, against one
-screen. Rows that only moved up or down don't count, nor does a color one
-level off, nor, beside another change, a single blank row more or less, which
-is how a browser rounds what moved by a part of a pixel.
+one that's gone among it, then what can't be vouched for, then each page that
+changed, the most changed first, cropped to the change. A tap or a swipe flips
+it in place; there's a slider, and side by side on a wide screen. What didn't
+change is a number with the list behind it. How much is the pixels that
+differ, against one screen. These don't count, and the page says so: rows
+that only moved up or down, a color one level off, and, beside another change,
+a single row of the background more or less, which is how a browser rounds
+what moved by a part of a pixel. Another such row, as where a line went from
+1 px to 2, is told on the page's card.
 
-**What moves by itself.** For two runs of one build to be the same, the
-page's clock says `time` in each picture (noon on January 1, 2026; `null`
-leaves the clock alone), after a jump of up to a minute, so a message that
-goes away by itself is gone; `Math.random` is seeded, animations are ended,
-videos are at their start and reduced motion is asked for. Lazy pictures are
-loaded, and the page is scrolled to its end and back, but not after `open`. The
-clock is the context's, so give `shoot` a context of its own.
+**What can't be vouched for.** Two pictures that look the same are said not to
+have changed only if both are known to be of the page asked for, whole and
+finished. Otherwise each doubt is told beside the view, and its page is
+counted in the first line, on the page and in `text`; `doubted` has them.
+These are doubts:
 
-What the server makes up, only you know: `mask`, for all pages or one, with a
-`reason`. It's gray in the pictures, isn't compared, and is listed on the
-page. Mask a box that keeps its size, as what's beside it moves with it. To
-find what needs one, shoot one build twice and join the two. A page that's
-still moving, has pictures that didn't load, or is longer than 16,000 px,
-where it's cut, is said to be.
+- something it asked for hadn't come by the picture (after 5 s of waiting in
+  all), or failed: a call, a script, a style, a font, a picture; an error in
+  a script; an element with `aria-busy`; what's still moving;
+- a box, a frame or a row that scrolls, since only what shows of it is in the
+  picture: to see the rest, add a page whose `open` scrolls it. So is a page
+  over 16,000 px, which is cut there;
+- something masked on one side only, as when it moved, grew or is gone; a
+  mask only one run had; a page that `open` took to another path in each.
+
+A doubt that doesn't matter can be taken: `accept: [{ doubt: '/listen',
+reason: 'news as it comes' }]`, by words of the doubt as `text` has it or a
+RegExp, listed on the page with its reason. A stream or a long poll taken so
+isn't waited for either; one that isn't costs 5 s a view.
+
+It can't tell what a box cuts off with no way to scroll to it, a page that
+shows the wrong thing at the right address, a socket's news still to come, or
+two runs against one build by mistake. Runs with another `time`, `height` or
+browser, or the same folder twice, are refused.
+
+**What moves by itself.** The page's clock starts a minute before `time` (noon
+on January 1, 2026) as it loads, and is put to `time` and stopped for the
+picture; `null` leaves it alone. So a clock says the same in each run, and a
+message that goes away by itself is gone, but a time written as the page
+loads, or what `setInterval` counts, can differ by as long as the server took.
+`Math.random` is seeded, animations (CSS and SVG) are held, videos are at
+their start and reduced motion is asked for. Lazy pictures are loaded, and the
+page is scrolled to its end and back, but not after `open`. The clock is the
+context's, so give `shoot` a context of its own.
+
+What the server makes up, what counts as it loads and an animated GIF are for
+`mask`, for all pages or one, with a `reason`. It's gray in the pictures, isn't
+compared, nor 2 px round it, and is listed on the page. Mask a box that keeps
+its size, as what's beside it moves with it. To find what needs one, shoot one
+build twice and join the two.
 
 Pictures are WebP, without loss or at quality 80, whichever is smaller, one
 pixel to a CSS pixel, with no metadata. They show what the page shows: names,

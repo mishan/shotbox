@@ -20,16 +20,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { compare } from './compare-page.mjs';
+import { inspect, network, sum } from './doubts.mjs';
 import { SEED } from './frames.mjs';
 import { checkPages, load, tabs, views as viewsOf, why } from './visit.mjs';
 
 /* A WebP's side is 16,383 at most. */
 const TALLEST = 16000;
 const TRIES = 5, TRY_MS = 200;
-/* What a page still asks for once it's loaded; one that listens to its
-   server never stops. */
-const QUIET_MS = 2000;
-const PICTURES_MS = 5000;
+/* Enough for what a scroll or a timer asks for to be asked. */
+const ASKED_MS = 100;
 /* From when a page's clock starts to when its picture is taken: longer than
    a page takes to load, or its clock would be past it. */
 const LOAD_MS = 60000;
@@ -37,11 +36,11 @@ const LOAD_MS = 60000;
 export const nameOf = (v) => `${v.page} at ${v.width} px, ${v.theme}, ${v.textSize}% text`;
 
 /* Pictures asked for only once they're near, and what shows itself only as
-   it's scrolled to. Says how many pictures never came. */
-const wake = (page, scroll) => page.evaluate(async ([scroll, most]) =>
+   it's scrolled to. What reduced motion and Playwright leave moving is put at
+   its start. */
+const wake = (frame, scroll) => frame.evaluate(async (scroll) =>
 {
-    const late = new Promise((ok) => setTimeout(ok, most));
-    const frame = () => Promise.race([late, new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))]);
+    const next = () => Promise.race([new Promise((ok) => setTimeout(ok, 500)), new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))]);
 
     for (const i of document.querySelectorAll('img[loading="lazy"]'))
         i.loading = 'eager';
@@ -50,33 +49,50 @@ const wake = (page, scroll) => page.evaluate(async ([scroll, most]) =>
         v.pause();
         v.currentTime = 0;
     }
+    for (const s of document.querySelectorAll('svg'))
+    {
+        s.pauseAnimations();
+        s.setCurrentTime(0);
+    }
     if (scroll)
     {
         const was = scrollY, end = document.documentElement.scrollHeight;
         for (let y = innerHeight; y < end; y += innerHeight)
         {
             scrollTo({ top: y, behavior: 'instant' });
-            await frame();
+            await next();
         }
         scrollTo({ top: was, behavior: 'instant' });
-        await frame();
+        await next();
     }
-    const pictures = [...document.images].filter((i) => i.getClientRects().length);
-    await Promise.race([late, Promise.all(pictures.map((i) => i.decode().catch(() => {})))]);
-    return pictures.filter((i) => !i.complete).length;
-}, [scroll, PICTURES_MS]);
+}, scroll);
 
-const boxes = (page, selector) => page.locator(selector).evaluateAll((all) =>
+/* The frames that show, but for those under a mask. */
+const framesIn = async (page, masks) =>
+{
+    const shown = [];
+    for (const f of page.frames().slice(1))
+    {
+        const r = await (await f.frameElement()).boundingBox();
+        if (r?.width && r.height && !masks.some((m) => m.x <= r.x && m.y <= r.y && m.x + m.width >= r.x + r.width && m.y + m.height >= r.y + r.height))
+            shown.push(f);
+    }
+    return shown;
+};
+
+/* A letter's ink reaches a little past its box. */
+const ROUND = 2;
+const boxes = (page, selector) => page.locator(selector).evaluateAll((all, round) =>
     all.filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) =>
     {
         /* A part of a pixel is drawn as a whole one. */
-        const x = Math.floor(r.left + scrollX), y = Math.floor(r.top + scrollY);
-        return { x, y, width: Math.ceil(r.right + scrollX) - x, height: Math.ceil(r.bottom + scrollY) - y };
-    }));
+        const x = Math.floor(r.left + scrollX) - round, y = Math.floor(r.top + scrollY) - round;
+        return { x, y, width: Math.ceil(r.right + scrollX) + round - x, height: Math.ceil(r.bottom + scrollY) + round - y };
+    }), ROUND);
 
 export async function shoot (context, pages, {
     out, widths = [390, 1280], height = 900, themes = ['light'], textSizes = [100],
-    mask = [], time = '2026-01-01T12:00:00Z',
+    mask = [], accept = [], time = '2026-01-01T12:00:00Z',
 } = {})
 {
     checkPages('shoot', context, pages, textSizes, { widths, themes });
@@ -85,6 +101,9 @@ export async function shoot (context, pages, {
     for (const m of [...mask, ...pages.flatMap((p) => p.mask ?? [])])
         if (!m.selector || !m.reason?.trim())
             throw new TypeError(`shoot: a mask needs a selector and a reason: ${JSON.stringify(m)}`);
+    for (const a of accept)
+        if (!a.doubt || !a.reason?.trim())
+            throw new TypeError(`shoot: a doubt to accept needs its words and a reason: ${JSON.stringify(a)}`);
     const until = time === null ? null : new Date(time).getTime();
     if (Number.isNaN(until))
         throw new TypeError(`shoot: no such time: ${time}`);
@@ -99,9 +118,10 @@ export async function shoot (context, pages, {
     {
         await page.addInitScript(SEED, 0x5eed);
         await page.emulateMedia({ reducedMotion: 'reduce' });
+        return network(page, accept);
     });
 
-    const picture = async (of, page, view, masks) =>
+    const picture = async (of, page, view, masks, doubts) =>
     {
         const tall = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, innerHeight));
         const wide = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth));
@@ -110,7 +130,7 @@ export async function shoot (context, pages, {
             mask: masks.map((m) => page.locator(m.selector)), maskColor: '#888' });
         view.cut = tall > TALLEST;
         if (view.cut)
-            view.notes.push(`only its first ${TALLEST} px of ${tall} are shown and compared`);
+            doubts.push([`only its first ${TALLEST} px were compared of`, `${tall}`]);
 
         let last = await take(), older;
         for (let n = 0; n < TRIES; n++)
@@ -126,7 +146,7 @@ export async function shoot (context, pages, {
             const [before, after] = [older, last].map((png) => ({ png: png.toString('base64'), masks: [] }));
             const { places } = await other.evaluate(compare, { before, after, most: 3 });
             if (places.length)
-                view.notes.push(`still moving at ${places.map((p) => `${p.x}, ${p.after.y} (${p.width} x ${p.after.height} px)`).join('; ')}`);
+                doubts.push(...places.map((p) => ['still moving:', `${p.width} x ${p.after.height} px at ${p.x},${p.after.y}`]));
         }
         finally
         {
@@ -137,25 +157,38 @@ export async function shoot (context, pages, {
 
     const visit = async (view, p) =>
     {
-        const of = p.context ?? context, tab = await open.of(of), { page } = tab;
+        const of = p.context ?? context, tab = await open.of(of), { page, more: net } = tab, doubts = [];
 
+        net.clear();
         if (until !== null)
         {
             await of.clock.install({ time: until - LOAD_MS });
             await of.clock.resume();
         }
-        await load(tab, p, view, height);
-        await page.waitForLoadState('networkidle', { timeout: QUIET_MS }).catch(() => {});
-        const missing = await wake(page, !p.open);
-        if (missing)
-            view.notes.push(`${missing} ${missing === 1 ? 'picture' : 'pictures'} not loaded`);
+        const arrived = await load(tab, p, view, height, () => net.quiet());
+        for (const f of page.frames())
+            await wake(f, !p.open && f === page.mainFrame());
+        await net.quiet(ASKED_MS);
         if (until !== null)
+        {
             await of.clock.pauseAt(until);
+            await net.quiet(ASKED_MS);
+        }
 
         const masks = [...mask, ...p.mask ?? []];
-        const png = await picture(of, page, view, masks);
+        net.mark();
+        const png = await picture(of, page, view, masks, doubts);
         for (const { selector, reason } of masks)
             view.masks.push({ selector, reason, boxes: await boxes(page, selector) });
+        const hidden = view.masks.flatMap((m) => m.boxes), seen = await page.evaluate(inspect, { masks: hidden, inner: false });
+        for (const f of await framesIn(page, hidden))
+            seen.push(...await f.evaluate(inspect, { masks: [], inner: true }));
+        /* Last, or a page that left meanwhile would be taken for this one. */
+        arrived();
+        const { lines, used } = sum([...doubts, ...net.doubts(seen)], accept);
+        view.doubts = lines;
+        view.accepted = [...used].map(({ doubt }) => `${doubt}`);
+        view.path = new URL(page.url()).pathname;
         view.file = `pictures/${views.length}.png`;
         await fs.writeFile(path.join(out, view.file), png);
     };
@@ -164,7 +197,7 @@ export async function shoot (context, pages, {
     {
         for (const [p, at] of viewsOf(pages, { widths, themes, textSizes }))
         {
-            const view = { ...at, height, file: null, failed: null, cut: false, masks: [], notes: [] };
+            const view = { ...at, height, file: null, failed: null, cut: false, masks: [], doubts: [], accepted: [], path: null };
             views.push(view);
             await visit(view, p).catch((e) => { view.failed = why(e).replace(/^page\.goto: /, '').replace(/ at https?:\S+$/, '') || 'failed'; });
         }
@@ -176,13 +209,16 @@ export async function shoot (context, pages, {
             for (const of of new Set([context, ...pages.flatMap((p) => p.context ?? [])]))
                 await of.clock.resume().catch(() => {});
     }
-    await fs.writeFile(list, `${JSON.stringify({ time: until === null ? null : new Date(until).toISOString(), views }, null, 1)}\n`);
+    const browser = context.browser();
+    await fs.writeFile(list, `${JSON.stringify({
+        settings: { time: until === null ? null : new Date(until).toISOString(), height, browser: browser && `${browser.browserType().name()} ${browser.version()}` },
+        accept: accept.map(({ doubt, reason }) => ({ doubt: `${doubt}`, reason })), views }, null, 1)}\n`);
 
-    const failed = views.filter((v) => v.failed), ms = Date.now() - start;
+    const failed = views.filter((v) => v.failed), unsure = views.filter((v) => v.doubts.length), ms = Date.now() - start;
     const text = [
-        `${views.length - failed.length} of ${views.length} views drawn in ${Math.round(ms / 1000)} s`,
+        `${views.length - failed.length} of ${views.length} views drawn in ${Math.round(ms / 1000)} s${unsure.length ? `, ${unsure.length} in doubt` : ''}`,
         ...failed.map((v) => `  ${nameOf(v)}: ${v.failed}`),
-        ...views.flatMap((v) => v.notes.map((n) => `  ${nameOf(v)}: ${n}`)),
+        ...views.flatMap((v) => v.doubts.map((n) => `  ${nameOf(v)}: ${n}`)),
     ].join('\n');
     return { views, failed, ms, text };
 }

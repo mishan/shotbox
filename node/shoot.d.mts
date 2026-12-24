@@ -16,6 +16,15 @@ export interface Mask
     reason: string;
 }
 
+/** A doubt that's known and doesn't matter: a stream that never ends, a list
+    that scrolls. Listed on the page. */
+export interface Accept
+{
+    /** Words of the doubt as `text` has it, such as an address or an element. */
+    doubt: string | RegExp;
+    reason: string;
+}
+
 export interface ShootPage extends Omit<SweepPage, 'ignore'>
 {
     mask?: readonly Mask[];
@@ -34,6 +43,7 @@ export interface ShootOptions
     /** The browser's text size, in percent: [100]. Others need Chromium. */
     textSizes?: readonly number[];
     mask?: readonly Mask[];
+    accept?: readonly Accept[];
     /** What the page's clock says in every picture, the same for both runs:
         2026-01-01T12:00:00Z. `null` leaves the clock alone. */
     time?: string | number | Date | null;
@@ -49,8 +59,13 @@ export interface ShotView extends SweepView
     /** Longer than a picture can be. */
     cut: boolean;
     masks: (Mask & { boxes: { x: number; y: number; width: number; height: number }[] })[];
-    /** What makes the picture doubtful: still moving, not loaded, cut short. */
-    notes: string[];
+    /** Why the picture may not be of the whole page, finished: something still
+        asked for or failed, a box that scrolls, still moving, cut short. */
+    doubts: string[];
+    /** Those of `accept` that were of use here. */
+    accepted: string[];
+    /** Where the page ended. */
+    path: string | null;
 }
 
 export interface Shoot

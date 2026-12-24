@@ -30,7 +30,11 @@ export interface ComparedView extends SweepView
     /** The biggest first, 30 at most, and how many more there are. */
     places: Place[];
     more: number;
-    notes: { side: 0 | 1; note: string }[];
+    /** The rows a pixel high taken for rounding and not counted, by how far
+        down they are. */
+    rounding: number[];
+    /** Why it can't be told what changed; a side of `null` is both. */
+    doubts: { side: 0 | 1 | null; doubt: string }[];
 }
 
 export interface BeforeAfterOptions
@@ -48,9 +52,13 @@ export interface BeforeAfter
 {
     /** The most changed first. */
     changed: ComparedView[];
+    /** No change, and no doubt of it. */
     same: ComparedView[];
     /** Not drawn, or not asked for, on one side or both. */
     missing: ComparedView[];
+    /** Those with any doubt, whether they changed or not: a run with one isn't
+        all clear. */
+    doubted: ComparedView[];
     /** Of all the pictures. */
     bytes: number;
     ms: number;

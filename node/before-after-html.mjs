@@ -15,7 +15,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const SIDES = ['Before', 'After'];
 const at = (v) => `${v.width} px, ${v.theme}, ${v.textSize}% text`;
 const some = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
-const much = (v) => !v.pixels ? 'only what is masked' : v.share < 0.01 ? 'under 1% of a screen' : `${Math.round(100 * v.share)}% of a screen`;
+const much = (v) => v.share < 0.01 ? 'under 1% of a screen' : `${Math.round(100 * v.share)}% of a screen`;
 
 const group = (list, key) =>
 {
@@ -52,18 +52,19 @@ section.page { background: var(--card); border-radius: 12px; padding: 12px; marg
 .stage { display: grid; margin: 8px auto; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer }
 .side { grid-area: 1 / 1; margin: 0; min-width: 0 }
 .side[hidden] { display: block !important; visibility: hidden }
-.side figcaption { position: sticky; top: 64px; z-index: 2; width: max-content; height: 0 }
-.side figcaption b { display: block; width: max-content; margin: 6px; padding: 2px 10px; border-radius: 6px; font-size: .875rem; background: #1c1c1e; color: #fff; border: 1px solid #fff }
+.side figcaption { display: flex; padding: 4px 0; background: var(--card) }
+.side figcaption b { padding: 2px 10px; border-radius: 6px; font-size: .875rem; background: #1c1c1e; color: #fff; border: 1px solid #fff }
 .side.after figcaption b { background: #ffd54a; color: #1c1c1e; border-color: #1c1c1e }
 .win { position: relative; overflow: hidden; border: 1px solid var(--line); background: repeating-linear-gradient(45deg, var(--void) 0 6px, var(--card) 6px 12px) }
 .win img { position: absolute; display: block; height: auto; max-width: none; -webkit-user-drag: none }
 .mark { position: absolute; outline: 2px solid #e0219b; box-shadow: 0 0 0 3px #fff; pointer-events: none }
-[data-how=slide] .side.after figcaption { margin-left: auto }
+[data-how=slide] .side.after figcaption { justify-content: end }
 [data-how=slide] .stage { cursor: ew-resize }
 [data-how=both] .stage { grid-template-columns: 1fr 1fr; gap: 12px; cursor: auto } [data-how=both] .side.after { grid-column: 2 }
 .hand { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 8px 0; background: var(--card) }
 .hand input { width: 100%; height: 44px; margin: 0; accent-color: var(--link) }
 .hand button svg { display: block; margin: auto }
+#say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 [hidden] { display: none !important }
 body:not([data-how=flip]) .tap { display: none }
 @media (max-width: 799px) { .wide { display: none !important } }
@@ -82,7 +83,8 @@ const script = () =>
         e.append(...inside);
         return e;
     };
-    const cards = [], wide = matchMedia('(min-width: 800px)');
+    /* One for the page, or a press that draws every card would say them all. */
+    const cards = [], say = document.getElementById('say'), wide = matchMedia('(min-width: 800px)');
     const choice = (name) => document.querySelector(`input[name=${name}]:checked`).value;
 
     for (const root of document.querySelectorAll('section.page'))
@@ -91,18 +93,18 @@ const script = () =>
         /* On a phone, one that can be read there, if any changed. */
         let view = views.find((v) => wide.matches || v.wide < 2 * innerWidth) ?? views[0], place = 0, side = 1;
 
-        const names = ['Before', 'After'];
+        const names = ['Before', 'After'], label = (e, words) => { e.setAttribute('aria-label', `${words}: ${view.page}`); return e; };
         const wins = names.map(() => make('div', { className: 'win' }));
         const sides = names.map((name, s) => make('figure', { className: `side ${name.toLowerCase()}` },
             make('figcaption', {}, make('b', { textContent: name })), wins[s]));
         const stage = make('div', { className: 'stage' }, ...sides);
-        const pick = names.map((name, s) => make('button', { type: 'button', textContent: name, onclick: () => show(s) }));
+        const pick = names.map((name, s) => label(make('button', { type: 'button', textContent: name, onclick: () => show(s) }), name));
         const slider = make('input', { type: 'range', min: 0, max: 100, value: 50, oninput: () => slide(slider.value) });
-        slider.setAttribute('aria-label', 'How much of the picture is before');
-        const arrow = (step, label, d) =>
+        label(slider, 'How much of the picture is before');
+        const arrow = (step, words, d) =>
         {
-            const b = make('button', { type: 'button', onclick: () => { place += step; draw(); } });
-            b.setAttribute('aria-label', label);
+            const b = make('button', { type: 'button', onclick: () => { place += step; draw(); say.textContent = `${which.textContent}: ${where.textContent}`; } });
+            label(b, words);
             const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             for (const [k, v] of Object.entries({ width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.5, 'aria-hidden': 'true' }))
                 svg.setAttribute(k, v);
@@ -113,7 +115,6 @@ const script = () =>
         };
         const back = arrow(-1, 'Previous change', 'M13 3 6 10l7 7'), next = arrow(1, 'Next change', 'M7 3l7 7-7 7');
         const where = make('p'), which = make('span'), notes = make('div'), whole = make('p');
-        where.setAttribute('role', 'status');
 
         const show = (s) =>
         {
@@ -131,7 +132,7 @@ const script = () =>
         const draw = () =>
         {
             const how = document.body.dataset.how, { places } = view, at = places[place];
-            const near = choice('zoom') === 'near' && at;
+            const near = choice('zoom') === 'near';
             const width = near ? Math.min(view.wide, Math.max(NARROWEST, at.width + 2 * PAD)) : view.wide;
             const x = near ? Math.min(view.wide - width, Math.max(0, at.x + (at.width - width) / 2)) : 0;
             /* The same above it on both sides, so what's round it doesn't move. */
@@ -149,10 +150,9 @@ const script = () =>
                     style: { left: percent(p.x - x, width), top: percent(p[key].y - y, height), width: percent(p.width, width), height: percent(p[key].height, height) } })));
             }
 
-            const kind = at && (at.before.height < 8 && at.after.height > 8 ? 'added' : at.after.height < 8 && at.before.height > 8 ? 'gone' : 'changed');
-            const box = at && (kind === 'gone' ? at.before : at.after);
-            where.textContent = !at ? 'What is masked is on one side more often than on the other.'
-                : near ? `${kind[0].toUpperCase()}${kind.slice(1)}: ${at.width} x ${box.height} px, ${box.y} px down` : `${places.length + view.more} ${places.length + view.more === 1 ? 'place' : 'places'} outlined`;
+            const kind = at.before.height < 8 && at.after.height > 8 ? 'added' : at.after.height < 8 && at.before.height > 8 ? 'gone' : 'changed';
+            const box = kind === 'gone' ? at.before : at.after;
+            where.textContent = near ? `${kind[0].toUpperCase()}${kind.slice(1)}: ${at.width} x ${box.height} px, ${box.y} px down` : `${places.length + view.more} ${places.length + view.more === 1 ? 'place' : 'places'} outlined`;
             which.textContent = `${place + 1} of ${places.length}${view.more ? ` (and ${view.more} more)` : ''}`;
             for (const e of [back, which, next])
                 e.hidden = !near || places.length < 2;
@@ -171,6 +171,7 @@ const script = () =>
         const select = make('select', { onchange: () => { view = views[select.value]; place = 0; draw(); } },
             ...views.map((v, n) => make('option', { value: n, selected: v === view, textContent: `${v.at} - ${v.much.replace(' of a screen', '')}` })));
         /* With one there's nothing to choose. */
+        label(select, `Changed in ${views.length} views`);
         const chosen = views.length > 1 ? make('label', {}, make('small', { textContent: `Changed in ${views.length} views: ` }), select)
             : make('small', { textContent: `${view.at} - ${view.much}` });
 
@@ -203,6 +204,7 @@ const script = () =>
                 show(1 - side);
         };
 
+        root.querySelector('.plain').remove();
         root.append(make('p', {}, chosen), where, make('div', {}, stage, hand), notes, whole);
         cards.push(draw);
     }
@@ -227,11 +229,17 @@ const script = () =>
 const pick = (name, legend, choices) => `<fieldset><legend>${legend}</legend>${choices.map(([value, words, cls = ''], n) =>
     `<label class="pick ${cls}"><input type="radio" name="${name}" value="${value}"${n ? '' : ' checked'}>${words}</label>`).join('')}</fieldset>`;
 
-export const reportHtml = ({ title, versions, date, changed, same, missing, bytes, pages, times }) =>
+export const reportHtml = ({ title, versions, date, changed, same, missing, doubted, accepted, bytes, pages, time }) =>
 {
     const cards = group(changed, (v) => v.page), views = [...changed, ...same, ...missing];
     const link = (v, s) => `<a href="${v.pictures[s]}">${esc(at(v))}</a>`;
-    const noted = views.filter((v) => v.notes.length);
+    const doubts = (v) => v.doubts.map(({ side, doubt }) => `${side === null ? '' : `${SIDES[side].toLowerCase()}, `}${doubt}`);
+    /* A view by its one picture, or by both. */
+    const pair = (v) => v.pictures[0] === v.pictures[1] ? link(v, 1)
+        : `${esc(at(v))} (${v.pictures.map((p, s) => p && `<a href="${p}">${SIDES[s].toLowerCase()}</a>`).filter(Boolean).join(', ')})`;
+    const unsure = group(doubted, (v) => JSON.stringify([v.page, doubts(v)])).map((l) =>
+        `<li><b>${esc(l[0].page)}</b>${l.some((v) => v.pixels) ? ' (changed)' : ''}: ${esc(doubts(l[0]).join('; '))}<br><small>${l.map(pair).join('; ')}</small></li>`);
+    const count = (list) => new Set(list.map((v) => v.page)).size;
     const masks = group(views.flatMap((v) => v.masks), (m) => JSON.stringify([m.selector, m.reason]))
         .map((l) => ({ ...l[0], count: Math.max(...l.map((m) => Math.max(...m.counts))), views: l.filter((m) => m.counts.some(Boolean)).length }));
 
@@ -243,7 +251,8 @@ ${l[0].pictures.map((p, s) => p && `<br><small>${SIDES[s]}: ${l.map((v) => link(
         page: v.page, at: at(v), much: much(v), pictures: v.pictures, wide: Math.max(...v.widths), widths: v.widths, heights: v.heights, places: v.places, more: v.more,
         said: [
             ...v.heights[0] !== v.heights[1] ? [`The page is ${v.heights[1]} px long; it was ${v.heights[0]}.`] : [],
-            ...v.notes.map(({ side, note }) => `${SIDES[side]}: ${note}.`),
+            ...doubts(v).map((d) => `In doubt: ${d}.`),
+            ...v.rounding.length ? [`${some(v.rounding.length, 'row')} one pixel high, the same as the one beside, taken for rounding and not counted: ${v.rounding.slice(0, 5).join(', ')}${v.rounding.length > 5 ? ' ...' : ''} px down.`] : [],
             ...v.masks.filter((m) => m.counts.some(Boolean)).map((m) => `Masked: ${m.selector} (${m.counts[0] === m.counts[1] ? m.counts[0] : `${m.counts[0]} before, ${m.counts[1]} after`}), ${m.reason}.`),
         ],
     })) }).replaceAll('<', '\\u003c');
@@ -263,23 +272,25 @@ ${l[0].pictures.map((p, s) => p && `<br><small>${SIDES[s]}: ${l.map((v) => link(
 <header>
 <h1>${esc(title)}</h1>
 <dl>${versions.map((v, s) => v && `<dt>${SIDES[s]}</dt><dd>${esc(v)}</dd>`).filter(Boolean).join('')}${date && `<dt>Date</dt><dd>${esc(date)}</dd>`}</dl>
-<p><b>${changed.length ? `${cards.length} of ${some(pages, 'page')} changed` : `Nothing changed in ${some(same.length, 'view')} of ${some(new Set(same.map((v) => v.page)).size, 'page')}`}</b>${lost.length ? `, <b>${new Set(missing.map((v) => v.page)).size} not drawn on both sides</b>` : ''}.${changed.length ? ' <span class="soft">Most changed first.</span>' : ''}</p>
+<p><b>${changed.length ? `${cards.length} of ${some(pages, 'page')} changed` : same.length ? `Nothing changed in ${some(same.length, 'view')} of ${some(count(same), 'page')}` : 'No page is known to be the same'}</b>${lost.length ? `, <b>${count(missing)} not drawn on both sides</b>` : ''}${doubted.length ? `, <b>${some(count(doubted), 'page')} can't be vouched for</b>` : ''}.${changed.length ? ' <span class="soft">Most changed first.</span>' : ''}</p>
 </header>
 <main>
 ${lost.length ? `<section class="bad"><h2>Not drawn on both sides</h2><ul>${lost.join('\n')}</ul></section>` : ''}
-${noted.length ? `<details class="bad"><summary>${some(noted.length, 'view')} to look at with doubt</summary><ul>${noted.map((v) => `<li><b>${esc(v.page)}</b>, ${esc(at(v))}: ${v.notes.map(({ side, note }) => `${SIDES[side].toLowerCase()}: ${esc(note)}`).join('; ')}</li>`).join('\n')}</ul></details>` : ''}
+${unsure.length ? `<details class="bad"${unsure.length > 3 ? '' : ' open'}><summary>${some(count(doubted), 'page')} can't be vouched for</summary><p>Their pictures may be unfinished, or not show it all, so one that looks the same may not be.</p><ul>${unsure.join('\n')}</ul></details>` : ''}
 ${cards.length > 3 ? `<details><summary>The ${cards.length} pages that changed</summary><ol>${cards.map((l, n) => `<li><a href="#page-${n + 1}">${esc(l[0].page)}</a> <small>${much(l[0])}</small></li>`).join('\n')}</ol></details>` : ''}
-${cards.length ? `<noscript><p>The pictures are laid over each other by a script, which is off here. They are in the folder <a href="pictures/">pictures</a>.</p></noscript>
-<div id="bar" hidden>${pick('how', 'How to compare', [['flip', 'Flip'], ['slide', 'Slider'], ['both', 'Side by side', 'wide']])}${pick('zoom', 'How much to show', [['near', 'Change'], ['whole', 'Whole page']])}</div>
+${cards.length ? `<div id="bar" hidden>${pick('how', 'How to compare', [['flip', 'Flip'], ['slide', 'Slider'], ['both', 'Side by side', 'wide']])}${pick('zoom', 'How much to show', [['near', 'Change'], ['whole', 'Whole page']])}</div>
 <p class="soft tap"><small>Tap a picture, or swipe it, to see the other side.</small></p>` : ''}
-${cards.map((l, n) => `<section class="page" id="page-${n + 1}" data-first="${changed.indexOf(l[0])}"><h2>${esc(l[0].page)}</h2></section>`).join('\n')}
+${cards.map((l, n) => `<section class="page" id="page-${n + 1}" data-first="${changed.indexOf(l[0])}"><h2>${esc(l[0].page)}</h2><p class="plain">${l.map(pair).join('; ')}</p></section>`).join('\n')}
 ${same.length ? `<details><summary>${some(same.length, 'view')} didn't change</summary><ul>${group(same, (v) => v.page).map((l) => `<li><b>${esc(l[0].page)}</b>${cards.some((c) => c[0].page === l[0].page) ? ' (but changed in others)' : ''}: ${l.map((v) => link(v, 1)).join('; ')}</li>`).join('\n')}</ul></details>` : ''}
-<details${masks.length ? ' open' : ''}><summary>What was left out, and how it was made</summary>
-${masks.length ? `<p>Masked (gray in the pictures) and not compared:</p><ul>${masks.map((m) => `<li><code>${esc(m.selector)}</code>: ${esc(m.reason)} <small>(${m.count ? `up to ${m.count} in a view, in ${some(m.views, 'view')}` : 'nothing anywhere matches it'})</small></li>`).join('\n')}</ul>` : '<p>Nothing was masked.</p>'}
-<p>Animations were ended before each picture, and the page's random numbers were the same on both sides. ${times[0] === times[1] && times[0] ? `Its clock was held at ${esc(times[0])}.` : 'Its clock wasn\'t held the same on both sides, so what tells the time may differ by that.'} A screen is the width by the height of the window; how much changed is how many pixels differ, against that. Rows that only moved up or down don't count.</p>
+<details${masks.length || accepted.length ? ' open' : ''}><summary>What was left out, and how it was made</summary>
+${masks.length ? `<p>Masked (gray in the pictures) and not compared, nor 2 px round it:</p><ul>${masks.map((m) => `<li><code>${esc(m.selector)}</code>: ${esc(m.reason)} <small>(${m.count ? `up to ${m.count} in a view, in ${some(m.views, 'view')}` : 'nothing anywhere matches it'})</small></li>`).join('\n')}</ul>` : '<p>Nothing was masked.</p>'}
+${accepted.length ? `<p>Doubts whoever ran this takes for granted:</p><ul>${accepted.map((a) => `<li><code>${esc(a.doubt)}</code>: ${esc(a.reason)} <small>(${a.views ? `in ${some(a.views, 'view')}` : 'there was no such doubt'})</small></li>`).join('\n')}</ul>` : ''}
+<p>Animations were ended before each picture, and the page's random numbers were the same on both sides. ${time ? `Its clock ran from a minute before ${esc(time)} as it loaded, then was held at that: a time or a count it wrote while it loaded may differ by some seconds.` : 'Its clock was left alone, so what tells the time may differ.'} A screen is the width by the height of the window; how much changed is how many pixels differ, against that.</p>
+<p>Not counted as a change: rows that only moved up or down; a color one level off in 255; and, beside another change, a single row of the background more or less, which is rounding. Any other such row is told on its card. Not looked at: what a box cuts off with no way to scroll to it, and anything that takes a press.</p>
 <p>The pictures are ${(bytes / 1e6).toFixed(1)} MB of WebP, one pixel to a CSS pixel: exact, or quality 80 where that is smaller. They were compared before that.</p>
 </details>
 </main>
+<p id="say" role="status"></p>
 <script type="application/json" id="data">${data}</script>
 <script>${run}</script>
 </body>

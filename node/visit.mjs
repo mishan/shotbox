@@ -46,7 +46,7 @@ export const views = (pages, { widths, themes, textSizes }) =>
         widths.map((width) => [p, { page: p.name, width, theme, textSize }]))));
 
 /* A tab for each context, so for each person signed in, and `ready' done to
-   each once. */
+   each once, whose answer goes with it. */
 export const tabs = (textSizes, ready = async () => {}) =>
 {
     const open = new Map();
@@ -59,8 +59,8 @@ export const tabs = (textSizes, ready = async () => {}) =>
                 const page = await context.newPage();
                 try
                 {
-                    await ready(page);
-                    open.set(context, { page, chrome: textSizes.some((t) => t !== 100) && await context.newCDPSession(page) });
+                    const more = await ready(page);
+                    open.set(context, { page, more, chrome: textSizes.some((t) => t !== 100) && await context.newCDPSession(page) });
                 }
                 catch (e)
                 {
@@ -77,8 +77,9 @@ export const tabs = (textSizes, ready = async () => {}) =>
 export const why = (e) => stripVTControlCharacters(e.message).split('\n')[0];
 
 /* The page of a view, loaded, still and, if it's to be, opened. Throws if it
-   isn't the page asked for. */
-export const load = async ({ page, chrome }, p, view, height) =>
+   isn't the page asked for, and gives what throws if it's no longer that. What
+   takes a while to send for another is waited for by `quiet'. */
+export const load = async ({ page, chrome }, p, view, height, quiet = async () => {}) =>
 {
     const { width, theme, textSize } = view;
 
@@ -96,16 +97,24 @@ export const load = async ({ page, chrome }, p, view, height) =>
     if (answer && !answer.ok())
         throw new Error(`answered ${answer.status()}`);
     await settle(page);
+    await quiet();
     /* A sign-in page has none of the faults of the page asked for. */
-    const asked = new URL(first?.url() ?? page.url()), came = new URL(page.url()), hash = /#.*/.exec(p.url)?.[0];
-    /* What it asks for may be used and taken off, but not changed. */
-    const other = [...asked.searchParams].some(([k]) => came.searchParams.has(k)
-        && JSON.stringify(asked.searchParams.getAll(k)) !== JSON.stringify(came.searchParams.getAll(k)));
-    if (asked.host !== came.host || asked.pathname !== came.pathname || other || hash && hash !== came.hash)
-        throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.search}${came.hash}`);
+    const asked = new URL(first?.url() ?? page.url()), hash = /#.*/.exec(p.url)?.[0];
+    const arrived = () =>
+    {
+        const came = new URL(page.url());
+        /* What it asks for may be used and taken off, but not changed. */
+        const other = [...asked.searchParams].some(([k]) => came.searchParams.has(k)
+            && JSON.stringify(asked.searchParams.getAll(k)) !== JSON.stringify(came.searchParams.getAll(k)));
+        if (asked.host !== came.host || asked.pathname !== came.pathname || other || hash && hash !== came.hash)
+            throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.search}${came.hash}`);
+    };
+    arrived();
     if (p.open)
     {
         await p.open(page, view);
         await settle(page);
     }
+    /* Where a page goes as it's opened is its own affair. */
+    return p.open ? () => {} : arrived;
 };

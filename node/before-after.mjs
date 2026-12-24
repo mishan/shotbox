@@ -16,6 +16,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { reportHtml } from './before-after-html.mjs';
 import { compare, smaller } from './compare-page.mjs';
@@ -27,8 +28,8 @@ const AT_ONCE = 4;
 
 const read = async (dir) =>
 {
-    const { time, views } = JSON.parse(await fs.readFile(path.join(dir, 'views.json'), 'utf8'));
-    return { time, views: new Map(views.map((v) => [nameOf(v), { ...v, dir }])) };
+    const { settings, accept, views } = JSON.parse(await fs.readFile(path.join(dir, 'views.json'), 'utf8'));
+    return { settings, accept, views: new Map(views.map((v) => [nameOf(v), { ...v, dir }])) };
 };
 
 export async function beforeAfter (browser, before, after, {
@@ -37,10 +38,16 @@ export async function beforeAfter (browser, before, after, {
 {
     if (!out)
         throw new TypeError('beforeAfter: say where the page goes (out)');
+    const [was, is, to] = await Promise.all([before, after, out].map((dir) => fs.realpath(dir).catch(() => path.resolve(dir))));
+    if (was === is)
+        throw new TypeError(`beforeAfter: ${before} is both runs`);
     /* Its pictures would be cleared away before they're read. */
-    if ([before, after].some((dir) => path.resolve(dir) === path.resolve(out)))
+    if (to === was || to === is)
         throw new TypeError(`beforeAfter: ${out} is one of the runs it compares`);
     const start = Date.now(), runs = [await read(before), await read(after)];
+    for (const [what, value] of Object.entries(runs[0].settings))
+        if (!isDeepStrictEqual(value, runs[1].settings[what]))
+            throw new Error(`beforeAfter: the runs differ in ${what}: ${value}, ${runs[1].settings[what]}`);
     const names = [...new Set([...runs[1].views.keys(), ...runs[0].views.keys()])];
     if (!names.length)
         throw new Error('beforeAfter: no views in either run');
@@ -55,10 +62,15 @@ export async function beforeAfter (browser, before, after, {
         const sides = runs.map((r) => r.views.get(name)), known = sides[1] ?? sides[0];
         const failed = sides.map((v) => v ? v.failed : 'not in this run');
         const { page, width, theme, textSize } = known;
-        const view = { page, width, theme, textSize, failed, pictures: [null, null], pixels: 0, share: 0, places: [], more: 0,
+        const view = { page, width, theme, textSize, failed, pictures: [null, null], pixels: 0, share: 0, places: [], more: 0, rounding: [],
             masks: [...new Map(sides.flatMap((v) => v?.masks ?? []).map((m) => [m.selector, m])).values()].map(({ selector, reason }) => ({ selector, reason,
                 counts: sides.map((v) => v?.masks.find((m) => m.selector === selector)?.boxes.length ?? 0) })),
-            notes: sides.flatMap((v, s) => (v?.notes ?? []).map((note) => ({ side: s, note }))) };
+            doubts: [...new Set(sides.flatMap((v) => v?.doubts ?? []))].map((doubt) =>
+            {
+                const has = sides.map((v) => v?.doubts.includes(doubt));
+                return { side: has[0] && has[1] ? null : has.indexOf(true), doubt };
+            }) };
+        const doubt = (words) => view.doubts.push({ side: null, doubt: words });
 
         const pngs = await Promise.all(sides.map((v) => v && !v.failed ? fs.readFile(path.join(v.dir, v.file)) : null));
         const save = async (png, side) =>
@@ -73,14 +85,25 @@ export async function beforeAfter (browser, before, after, {
         view.heights = pngs.map((png) => png?.readUInt32BE(20) ?? 0);
         view.widths = pngs.map((png) => png?.readUInt32BE(16) ?? 0);
 
-        if (pngs[0] && pngs[1] && !pngs[0].equals(pngs[1]))
+        if (pngs[0] && pngs[1])
+        {
+            if (sides[0].path !== sides[1].path)
+                doubt(`it ended at ${sides[0].path} before, and at ${sides[1].path} after`);
+            for (const { selector } of view.masks)
+                if (!sides.every((v) => v.masks.some((m) => m.selector === selector)))
+                    doubt(`masked in one run only: ${selector}`);
+        }
+        const twins = pngs[0] && pngs[1]?.equals(pngs[0]);
+        if (pngs[0] && pngs[1] && !twins)
         {
             const [a, b] = pngs.map((png, s) => ({ png: png.toString('base64'), masks: sides[s].masks.flatMap((m) => m.boxes) }));
-            const { pixels, places, more } = await tab.evaluate(compare, { before: a, after: b, most: PLACES,
+            const { masked, ...found } = await tab.evaluate(compare, { before: a, after: b, most: PLACES,
                 cut: sides.some((v) => v.cut) });
-            Object.assign(view, { pixels, places, more, share: pixels / (width * known.height) });
+            Object.assign(view, found, { share: found.pixels / (width * known.height) });
+            if (masked)
+                doubt(`masked on one side only: ${masked.width} x ${masked.height} px at ${masked.x},${masked.y}`);
         }
-        if (failed.some(Boolean) || view.pixels)
+        if (failed.some(Boolean) || view.pixels || view.doubts.length && !twins)
             for (const [s, png] of pngs.entries())
                 view.pictures[s] = png && await save(png, ['before', 'after'][s]);
         else
@@ -104,20 +127,21 @@ export async function beforeAfter (browser, before, after, {
     }
 
     const missing = views.filter((v) => v.failed.some(Boolean)), drawn = views.filter((v) => !v.failed.some(Boolean));
-    /* A thing that's masked on one side and isn't there on the other would
-       otherwise be a change nobody is told of. */
-    const differs = (v) => v.pixels || v.masks.some((m) => m.counts[0] !== m.counts[1]);
-    const changed = drawn.filter(differs).sort((a, b) => Math.round(1000 * b.share) - Math.round(1000 * a.share)), same = drawn.filter((v) => !differs(v));
+    const changed = drawn.filter((v) => v.pixels).sort((a, b) => Math.round(1000 * b.share) - Math.round(1000 * a.share));
+    /* Two pictures alike say nothing of a page if either may not be of it. */
+    const same = drawn.filter((v) => !v.pixels && !v.doubts.length), doubted = views.filter((v) => v.doubts.length);
     const pages = (list) => new Set(list.map((v) => v.page)).size;
 
     await fs.writeFile(path.join(out, 'index.html'),
-        reportHtml({ title, versions, date, changed, same, missing, bytes, pages: pages(views), times: runs.map((r) => r.time) }));
+        reportHtml({ title, versions, date, changed, same, missing, doubted, bytes, pages: pages(views), time: runs[0].settings.time,
+            accepted: [...new Map(runs.flatMap((r) => r.accept).map((a) => [a.doubt, a])).values()].map((a) =>
+                ({ ...a, views: names.filter((name) => runs.some((r) => r.views.get(name)?.accepted.includes(a.doubt))).length })) }));
 
     const text = [
-        `${pages(changed)} of ${pages(views)} pages changed, in ${changed.length} of ${views.length} views; ${missing.length} not drawn on both sides`,
+        `${pages(changed)} of ${pages(views)} pages changed, in ${changed.length} of ${views.length} views; ${missing.length} not drawn on both sides${doubted.length ? `; ${pages(doubted)} can't be vouched for, in ${doubted.length} views` : ''}`,
         ...missing.map((v) => `  ${nameOf(v)}: ${v.failed.map((f, s) => f && `${['before', 'after'][s]}: ${f}`).filter(Boolean).join('; ')}`),
-        ...changed.map((v) => `  ${nameOf(v)}: ${Math.ceil(100 * v.share)}% of a screen${v.places.length ? `, most at ${v.places[0].x}, ${v.places[0].after.y}` : ', what is masked'}`),
-        ...views.flatMap((v) => v.notes.map(({ side, note }) => `  ${nameOf(v)}: ${['before', 'after'][side]}: ${note}`)),
+        ...changed.map((v) => `  ${nameOf(v)}: ${Math.ceil(100 * v.share)}% of a screen, most at ${v.places[0].x},${v.places[0].after.y}`),
+        ...doubted.flatMap((v) => v.doubts.map(({ side, doubt }) => `  ${nameOf(v)}: in doubt: ${side === null ? '' : `${['before', 'after'][side]}: `}${doubt}`)),
     ].join('\n');
-    return { changed, same, missing, bytes, ms: Date.now() - start, index: path.join(out, 'index.html'), text };
+    return { changed, same, missing, doubted, bytes, ms: Date.now() - start, index: path.join(out, 'index.html'), text };
 }

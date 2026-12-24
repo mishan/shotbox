@@ -14,7 +14,9 @@
    Resolves to how many pixels differ and the places they're in, the biggest
    first, each with its rows in either picture. What a banner put in at the
    top moves down isn't changed, so rows are matched first; nor, where a
-   picture is `cut' short of the page's end, is what's pushed off it. */
+   picture is `cut' short of the page's end, is what's pushed off it. What it
+   can't tell is said: where only one side is masked, and which rows it took
+   for rounding. */
 export const compare = async ({ before, after, most, cut = false }) =>
 {
     const CELL = 8, REACH = 5, ALIGN = 4e7;
@@ -41,13 +43,21 @@ export const compare = async ({ before, after, most, cut = false }) =>
     const near = (p, q) => p === q || !p || !q || [0, 8, 16].every((s) => Math.abs((p >> s & 255) - (q >> s & 255)) <= 1);
     /* Each row as a number: which are alike is only a guess at what goes
        with what, and every pixel is compared after. */
+    const plain = new Map();
     const [ha, hb] = [a, b].map(({ data, height }) => Uint32Array.from({ length: height }, (_, y) =>
     {
-        let h = 0;
-        for (let i = y * width, end = i + shared; i < end; i++)
+        let h = 0, flat = true;
+        for (let i = y * width, end = i + shared, first = data[i]; i < end; i++)
+        {
             h = Math.imul(h ^ data[i], 0x01000193) ^ h >>> 15;
+            flat &&= data[i] === first;
+        }
+        if (flat)
+            plain.set(h, (plain.get(h) ?? 0) + 1);
         return h;
     }));
+    /* The page's own background: most of its rows of one color are that. */
+    const [ground] = [...plain].reduce((p, q) => q[1] > p[1] ? q : p, [null, 0]);
     const once = (list) =>
     {
         const at = new Map();
@@ -133,7 +143,8 @@ export const compare = async ({ before, after, most, cut = false }) =>
 
     /* A row only in one and the same as its neighbor: where a page below
        something new is moved by a part of a pixel, spaces round to one more
-       or one less. */
+       or one less. A line gone from 1 px to 2 looks the same, so only the
+       background's go unsaid. */
     const alike = (h, y) => y >= 0 && (h[y] === h[y - 1] || h[y] === h[y + 1]);
     const rounded = (n) =>
     {
@@ -148,9 +159,15 @@ export const compare = async ({ before, after, most, cut = false }) =>
         /* Where in each line of cells there's more than one color: what's put
            in is as wide as what's drawn in it, not as the page. */
         const drawn = Array.from({ length: lines }, () => [across, -1]);
-        let pixels = 0;
+        let pixels = 0, half = null;
         for (const [n, [y, z]] of rows.entries())
             for (let x = skip(n) ? width : 0; x < width; x++)
+            {
+                if (y >= 0 && z >= 0 && !a.data[y * width + x] !== !b.data[z * width + x])
+                {
+                    half ??= [x, z, x, z];
+                    half = [Math.min(half[0], x), Math.min(half[1], z), Math.max(half[2], x), Math.max(half[3], z)];
+                }
                 if (y < 0 || z < 0 || !near(a.data[y * width + x], b.data[z * width + x]))
                 {
                     const line = n / CELL | 0, c = x / CELL | 0;
@@ -159,20 +176,21 @@ export const compare = async ({ before, after, most, cut = false }) =>
                     if (y >= 0 && z >= 0 || (y < 0 ? b.data[z * width + x] !== b.data[z * width] : a.data[y * width + x] !== a.data[y * width]))
                         drawn[line] = [Math.min(drawn[line][0], c), Math.max(drawn[line][1], c)];
                 }
-        return { rows, cells, drawn, pixels };
+            }
+        return { rows, cells, drawn, pixels, half };
     };
-    let found = count(rows, rounded);
+    let found = count(rows, rounded), rounding = [...rows.keys()].filter((n) => rounded(n) && (rows[n][0] < 0 ? hb[rows[n][1]] : ha[rows[n][0]]) !== ground);
     /* With nothing else, a pixel more is the change. */
     if (!found.pixels)
-        found = count(rows, () => false);
+        [found, rounding] = [count(rows, () => false), []];
     /* A mask that's wider on one side makes its rows match others. */
     if (found.pixels && a.height === b.height)
     {
         const straight = count(Array.from(ha, (_, y) => [y, y]), () => false);
         if (straight.pixels <= found.pixels)
-            found = straight;
+            [found, rounding] = [straight, []];
     }
-    const { cells, drawn, pixels } = found;
+    const { cells, drawn, pixels, half } = found;
 
     const places = [];
     for (let c = 0; c < cells.length; c++)
@@ -209,7 +227,7 @@ export const compare = async ({ before, after, most, cut = false }) =>
         places.push({ x: left * CELL, width: Math.min(width, (right + 1) * CELL) - left * CELL, before: y, after: z, pixels: count });
     }
     places.sort((p, q) => q.pixels - p.pixels);
-    return { pixels, width, places: places.slice(0, most), more: Math.max(0, places.length - most) };
+    return { pixels, rounding: rounding.map((n) => found.rows[n].find((y) => y >= 0)), masked: half && { x: half[0], y: half[1], width: half[2] - half[0] + 1, height: half[3] - half[1] + 1 }, places: places.slice(0, most), more: Math.max(0, places.length - most) };
 };
 
 /* A PNG as the smaller of a WebP without loss and one of quality 80, in

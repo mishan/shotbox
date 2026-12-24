@@ -72,8 +72,9 @@ const swept: Sweep = await sweep(context, [{ name: 'home', url: '/', open: (p, v
                                  { widths: [320], themes: ['dark'], textSizes: [200], groups: { photo: 'img' }, known: 'k.json' });
 
 const shot: Shoot = await shoot(context, [{ name: 'home', url: '/', mask: [{ selector: 'time', reason: 'now' }] }],
-                                { out: 'before', textSizes: [100, 200], time: null });
+                                { out: 'before', textSizes: [100, 200], time: null, accept: [{ doubt: /listen/, reason: 'news' }] });
 const compared: BeforeAfter = await beforeAfter(browser, 'before', 'after', { out: 'page', title: 't', versions: ['a', 'b'], date: 'today' });
+const doubt: string | undefined = compared.doubted[0]?.doubts[0]?.doubt;
 const place: number | undefined = compared.changed[0]?.places[0]?.after.y;
 
 const options: GifOptions = { width: 840, fps: 8, from: reel.from, colors: 64,
@@ -101,7 +102,7 @@ await browser.close();
 await seal.close();
 site.close();
 
-void [shot.failed, place, swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
+void [shot.failed, place, doubt, swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
 process.exitCode = t.done();
 
 /* And what it should refuse. */

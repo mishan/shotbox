@@ -63,6 +63,8 @@ const run = async (site, options = {}, names = Object.keys(site), more = {}) =>
         {
             const page = site[decodeURIComponent(new URL(r.request().url()).pathname.slice(1))] ?? { status: 404, body: 'Not here' };
             const it = typeof page === 'function' ? await page() : page;
+            if (it === 'cut')
+                return r.abort('connectionreset');
             return r.fulfill(typeof it === 'string' ? { contentType: 'text/html', body: `<!doctype html><html lang="en"><title>t</title>
                 <style>body { margin: 20px; font: 16px/1.4 sans-serif; color: #222; background: #fff }</style>${it}` } : it);
         });
@@ -190,35 +192,134 @@ test('compare: every pixel that differs is in a place, and the same picture has 
     await page.close();
 });
 
-test('before-after: two runs of one build have no changes', { skip: why }, async () =>
+test('before-after: two runs of one build have no changes, however slow its server', { skip: why }, async () =>
 {
     let n = 0;
-    const slow = (r) => new Promise((ok) => setTimeout(() => ok(r), 40 * (n++ % 3)));
-    const picture = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><circle r="50" fill="red"/></svg>' };
+    const film = `<video autoplay muted loop></video><script>(async () =>
+        {
+            const c = Object.assign(document.createElement('canvas'), { width: 60, height: 60 }), at = c.getContext('2d'), parts = [];
+            const paint = (color) => { at.fillStyle = color; at.fillRect(0, 0, 60, 60); };
+            paint('red');
+            const tape = new MediaRecorder(c.captureStream(30), { mimeType: 'video/webm' });
+            tape.ondataavailable = (e) => parts.push(e.data);
+            tape.onstop = () => { document.querySelector('video').src = URL.createObjectURL(new Blob(parts)); };
+            tape.start();
+            for (let i = 0; i < 40; i++)
+            {
+                await new Promise(requestAnimationFrame);
+                paint(i < 10 ? 'red' : i % 2 ? 'blue' : 'lime');
+            }
+            tape.stop();
+        })()</script>`;
     const site = {
         clock: '<p></p><script>const tell = () => { document.querySelector("p").textContent = new Date().toISOString(); }; tell(); setInterval(tell, 70)</script>',
         dice: '<p></p><script>document.querySelector("p").textContent = Math.random()</script>',
         spin: '<style>@keyframes s { to { transform: rotate(1turn) } } i { display: block; width: 50px; height: 9px; background: red; animation: s 1.7s infinite linear }</style><i></i><input autofocus>',
-        slides: '<p></p><script>let n = 0; setInterval(() => { document.querySelector("p").textContent = `Slide ${++n % 5}`; }, 5000)</script>',
-        lazy: `<div style="height:5000px"></div><img loading="lazy" src="/picture" alt=""><b hidden>Seen</b><script>new IntersectionObserver(([e]) => { if (e.isIntersecting) document.querySelector("b").hidden = false; }).observe(document.querySelector("img"))</script>`,
+        svg: '<svg width="99" height="20"><rect width="9" height="9"><animate attributeName="x" from="0" to="90" dur="1.3s" repeatCount="indefinite"/></rect></svg>',
+        film,
+        slides: '<p></p><script>let n = 0; setInterval(() => { document.querySelector("p").textContent = `Slide ${++n % 5}`; }, 20000)</script>',
+        lazy: '<div style="height:3000px"></div><p>More</p><script>new IntersectionObserver(([e]) => { if (e.isIntersecting) fetch("/picture").then(() => { document.querySelector("p").textContent = "Here"; }); }).observe(document.querySelector("p"))</script>',
         late: '<p>Wait</p><script>fetch("/picture").then(() => { document.querySelector("p").textContent = "Here"; })</script>',
-        server: () => `<p>Drawn ${process.hrtime.bigint()}</p><span class="who" style="display:inline-block;padding:0 ${n++ % 7}px">${n}</span>`,
+        server: () => `<p>Drawn ${process.hrtime.bigint()}</p><b class="who" style="display:inline-block;width:90px">${n}</b>`,
     };
-    const pages = Object.keys(site), more = { server: { mask: [{ selector: 'p', reason: 'the server\'s time' }] } };
-    const options = { themes: ['light', 'dark'], mask: [{ selector: '.who', reason: 'who is on' }] };
-    const go = (o, m) => run({ ...site, picture: () => picture }, { ...options, ...o }, pages, m);
-    await slow();
+    const pages = Object.keys(site), more = { server: { mask: [{ selector: 'p', reason: 'the server\'s time' }] },
+        film: { open: (page) => page.waitForFunction(() => document.querySelector('video').currentTime > 0) } };
+    const slowly = (all) => Object.fromEntries(Object.entries(all).map(([name, it]) => [name, async () =>
+    {
+        await new Promise((ok) => setTimeout(ok, [20, 350, 120][n++ % 3]));
+        return typeof it === 'function' ? it() : it;
+    }]));
+    const go = (o, m) => run(slowly({ ...site, picture: { contentType: 'text/plain', body: 'here' } }), o, pages, m);
 
-    const { changed, same, missing } = await join(await go({}, more), await go({}, more));
-    assert.deepEqual([changed.map((v) => [v.page, v.places]), missing], [[], []]);
-    assert.equal(same.length, pages.length * 2);
+    const options = { themes: ['light', 'dark'], mask: [{ selector: '.who', reason: 'who is on' }] };
+    const { same, text } = await join(await go(options, more), await go(options, more));
+    assert.equal(same.length, pages.length * 2, text);
 
     /* They do differ, left alone. */
-    const alone = { time: null, mask: [], themes: ['light'] };
-    const loose = await join(await go(alone), await go(alone));
+    const loose = await join(await go({ time: null }, { film: more.film }), await go({ time: null }, { film: more.film }));
     assert.deepEqual([...new Set(loose.changed.map((v) => v.page))].sort(), ['clock', 'server']);
-    assert.match(loose.text, /clock at 390 px.*: still moving at \d+, \d+/);
-    assert.doesNotMatch(loose.text, /spin.*still moving/);
+    assert.deepEqual([...new Set(loose.doubted.map((v) => v.page))], ['clock']);
+});
+
+/* Each thing that can't be known, on a page that looks the same in both runs: what's before, what's after if it's another,
+   the page's own options, and how it's told. */
+const shell = '<body style="margin:0;height:100vh;overflow:hidden"><main id="list" style="height:100%;overflow-y:auto">';
+const who = (style, more = '') => `<b class="who" style="position:absolute;top:50px;left:9px;width:60px;height:20px;${style}">Ann</b>${more}`;
+const DOUBTS = {
+    'a stream': ['<script>fetch("/never")</script>', null, {}, /^a stream: still waiting for \/never/],
+    'one call after another': ['<script>setInterval(() => fetch("/fine"), 150)</script>', null, {}, /still waiting for \/fine/],
+    'a picture asked for as it\'s opened': ['<p>Here</p>', null, { open: (page) => page.evaluate(() => { document.body.append(Object.assign(new Image(), { src: '/never' })); }) }, /still waiting for \/never/],
+    'a picture not there': ['<img src="/none.png" alt="">', null, {}, /failed: \/none\.png \(404\)/],
+    'a picture that\'s none': ['<img src="data:image/png;base64,AAAA" alt="None">', null, {}, /failed: data:image\/png;base64,AAAA \(no picture\)/],
+    'a background not there': ['<p style="background:url(/none.png)">Here</p>', null, {}, /failed: \/none\.png \(404\)/],
+    'a font not there': ['<style>@font-face { font-family: f; src: url(/none.woff) } p { font-family: f }</style><p>Here</p>', null, {}, /failed: \/none\.woff \(404\)/],
+    'a style not there': ['<link rel="stylesheet" href="/none.css"><p>Here</p>', null, {}, /failed: \/none\.css \(404\)/],
+    'a call cut off': ['<script>fetch("/cut").catch(() => {})</script>', null, {}, /failed: \/cut \(net::ERR_/],
+    'a script that threw': ['<p>Here</p><script>undefined.name</script>', null, {}, /an error in its script: Cannot read/],
+    'still loading': ['<p aria-busy="true">Wait</p>', null, {}, /it says it is still loading p/],
+    'moving': [`<p>0</p><script>new Worker(URL.createObjectURL(new Blob(['let n = 0; setInterval(() => postMessage(++n), 40)']))).onmessage = (e) => { document.querySelector('p').textContent = e.data; }</script>`, null, {}, /still moving: \d+ x \d+ px at \d+,\d+/],
+    'an app in a fixed frame': [`${shell}${words(60)}</main>`, `${shell}${words(59)}</main>`, {}, /only what shows was compared of main#list/],
+    'a row that goes sideways': ['<div class="tabs" style="overflow-x:auto;white-space:nowrap"><p style="width:900px">Tabs</p></div>', null, {}, /compared of div\.tabs/],
+    'a box in a shadow root': ['<x-list></x-list><script>document.querySelector("x-list").attachShadow({ mode: "open" }).innerHTML = "<ol style=\'height:50px;overflow:auto\'><li style=\'height:200px\'>One</ol>"</script>', null, {}, /compared of ol/],
+    'a frame': [`<iframe srcdoc="${words(20)}"></iframe>`, null, {}, /compared of a frame/],
+    'a page longer than a picture': ['<div style="height:17000px"></div>', null, {}, /only its first 16000 px were compared of 17040/],
+    'a mask that moved': [who('left:9px'), who('left:15px'), {}, /masked on one side only: 70 x 24 px at 7,48/],
+    'a mask that moved down': [who(''), who('top:300px'), {}, /masked on one side only: 64 x 274 px at 7,48/],
+    'a mask that grew': [who(''), who('width:90px'), {}, /masked on one side only: 30 x 24 px at 71,48/],
+    'a mask that\'s gone': [who(''), '<p>Here</p>'.replace('Here', ''), {}, /masked on one side only: 64 x 24 px at 7,48/],
+    'where it was opened to': ['<p>Here</p><script>const to = "/one"</script>', '<p>Here</p><script>const to = "/two"</script>', { open: (page) => page.evaluate('history.pushState(0, "", to)') }, /it ended at \/one before, and at \/two after/],
+};
+
+test('before-after: whatever can\'t be known of a page is told, and isn\'t called the same', { skip: why }, async () =>
+{
+    const names = ['fine', ...Object.keys(DOUBTS)], more = Object.fromEntries(Object.entries(DOUBTS).map(([k, [, , m]]) => [k, m]));
+    const site = (side) => ({ fine: words(3), never: () => new Promise(() => {}), cut: 'cut', ...Object.fromEntries(Object.entries(DOUBTS).map(([k, d]) => [k, d[side] ?? d[0]])) });
+    const mask = [{ selector: '.who', reason: 'who is on' }];
+    const result = await join(await run(site(0), { mask }, names, more), await run(site(1), { mask }, names, more));
+
+    assert.deepEqual(result.same.map((v) => v.page), ['fine'], result.text);
+    assert.deepEqual([result.changed.map((v) => v.page).filter((name) => name !== 'moving'), result.missing], [[], []], result.text);
+    assert.match(result.text, new RegExp(`; ${names.length - 1} can't be vouched for`));
+    await opened(result, {}, async (page) =>
+    {
+        assert.match(await page.locator('header').innerText(), new RegExp(`Nothing changed in 1 view of 1 page, ${names.length - 1} pages can't be vouched for`));
+        await page.getByText(/^\d+ pages can't be vouched for$/).last().click();
+        const told = Object.fromEntries(await page.locator('.bad li').evaluateAll((all) => all.map((e) => [e.querySelector('b').textContent, e.textContent])));
+        for (const [name, [, , , how]] of Object.entries(DOUBTS))
+            assert.match(told[name] ?? '', how, name);
+        /* Two that differ only under a mask are both there to look at. */
+        for (const [name, count] of [['a mask that grew', 2], ['a frame', 1]])
+            assert.equal(await page.locator('.bad li').filter({ hasText: `${name}:` }).locator('a').count(), count);
+    });
+});
+
+test('before-after: a doubt the caller takes is listed with why, and nothing waits for it', { skip: why }, async () =>
+{
+    const accept = [{ doubt: '/never', reason: 'news <as> it comes' }, { doubt: /compared of main#list\b/g, reason: 'the list has pages of its own' }, { doubt: 'nav', reason: 'no longer' }];
+    const site = { a: `<script>fetch("/never")</script>${shell}${words(60)}</main>`, b: '<script>fetch("/never"); undefined.name</script>', never: () => new Promise(() => {}) };
+    const first = await run(site, { accept }, ['a', 'b']), result = await join(first, await run(site, { accept }, ['a', 'b']));
+
+    assert.ok(first.ms < 5000, `${first.ms} ms`);
+    assert.deepEqual([result.same.map((v) => v.page), result.doubted.map((v) => [v.page, v.doubts.length])], [['a'], [['b', 1]]], result.text);
+    await opened(result, {}, async (page) =>
+    {
+        const last = await page.locator('main > details').last().innerText();
+        assert.match(last, /\/never: news <as> it comes \(in 2 views\)/);
+        assert.match(last, /main#list.*: the list has pages of its own \(in 1 view\)/);
+        assert.match(last, /nav: no longer \(there was no such doubt\)/);
+    });
+});
+
+test('before-after: a changed page in doubt says so on its card', { skip: why }, async () =>
+{
+    const bad = '<img src="/none.png" alt="">';
+    const result = await both({ a: words(3), b: words(3) }, { a: words(4) + bad, b: words(4) });
+    assert.deepEqual([result.changed.length, result.doubted.map((v) => v.page)], [2, ['a']]);
+    await opened(result, {}, async (page) =>
+    {
+        assert.match(await page.locator('header').innerText(), /2 of 2 pages changed, 1 page can't be vouched for/);
+        assert.deepEqual(await page.locator('section.page').evaluateAll((all) => all.map((e) => /In doubt: after, failed: \/none\.png/.test(e.innerText))), result.changed.map((v) => v.page === 'a'));
+    });
 });
 
 test('shoot: draws what comes with a scroll, and what was opened as it is', { skip: why }, async () =>
@@ -228,51 +329,60 @@ test('shoot: draws what comes with a scroll, and what was opened as it is', { sk
     /* What's far down a page that isn't scrolled, and what comes late. */
     const far = '<div style="height:14000px"></div><img loading="lazy" src="/red" alt="" width="50" height="50">', late = '<p>Wait</p><script>fetch("/red").then(() => { document.querySelector("p").textContent = "Here"; })</script>';
     const red = () => new Promise((ok) => setTimeout(() => ok({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><circle r="50" fill="red"/></svg>' }), 450));
-    const site = { reveal, menu, far, late, red }, more = { menu: { open: (page) => page.click('button') }, far: { open: async () => {} } };
-    const { out, views } = await run(site, {}, ['reveal', 'menu', 'far', 'late'], more);
-    const plain = await run({ reveal: reveal.replace('"red"', '""'), menu: menu.replace('background:red', ''), far: far.replace('src="/red"', ''), late: '<p>Here</p>' }, {}, ['reveal', 'menu', 'far', 'late'], more);
+    const calm = '<p>Here</p><script>if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.querySelector("p").style.background = "red"</script>';
+    const site = { reveal, menu, far, late, calm, red }, more = { menu: { open: (page) => page.click('button') }, far: { open: async () => {} } };
+    const { out, views } = await run(site, {}, ['reveal', 'menu', 'far', 'late', 'calm'], more);
+    const plain = await run({ reveal: reveal.replace('"red"', '""'), menu: menu.replace('background:red', ''), far: far.replace('src="/red"', ''), late: '<p>Here</p>', calm: '<p>Here</p>' }, {}, ['reveal', 'menu', 'far', 'late', 'calm'], more);
 
-    assert.deepEqual(views.map((v) => [v.failed, ...v.notes]), [[null], [null], [null], [null]]);
-    assert.deepEqual((await join({ out }, plain)).changed.map((v) => v.page).sort(), ['far', 'menu', 'reveal']);
+    assert.deepEqual(views.map((v) => [v.failed, ...v.doubts]), [[null], [null], [null], [null], [null]]);
+    assert.deepEqual((await join({ out }, plain)).changed.map((v) => v.page).sort(), ['calm', 'far', 'menu', 'reveal']);
 });
 
 test('before-after: a page that couldn\'t be drawn is said at the top', { skip: why }, async () =>
 {
-    const a = await run({ fine: words(2), down: { status: 500, body: '' }, moved: '<script>history.replaceState(0, "", "/login")</script>', old: words(2) });
-    const b = await run({ fine: words(2), down: words(2), moved: words(1), shut: words(2) }, {}, undefined, { shut: { open: async () => { throw new Error('\x1b[2mno <menu>\nat all'); } } });
+    const leaves = (ms) => `<p>Here</p><script>fetch("/x").then(() => setTimeout(() => { location = "/_login"; }, ${ms}))</script>`;
+    const a = await run({ fine: words(2), down: { status: 500, body: '' }, moved: '<script>history.replaceState(0, "", "/login")</script>', old: words(2), opened: leaves(300), later: leaves(3000), _login: words(1) }, {}, ['fine', 'down', 'moved', 'old', 'opened', 'later'], { opened: { open: async () => {} } });
+    const b = await run({ fine: words(2), down: words(2), moved: words(1), opened: words(2), later: words(2), shut: words(2) }, {}, undefined, { shut: { open: async () => { throw new Error('\x1b[2mno <menu>\nat all'); } } });
     const result = await join(a, b);
 
     assert.deepEqual(Object.fromEntries(result.missing.map((v) => [v.page, v.failed])), {
-        down: ['answered 500', null], moved: ['went to /login', null], shut: ['not in this run', 'no <menu>'], old: [null, 'not in this run'] });
-    assert.match(result.text, /^0 of 5 pages changed, in 0 of 5 views; 4 not drawn on both sides/);
+        down: ['answered 500', null], moved: ['went to /login', null], opened: ['went to /_login', null], later: ['went to /_login', null], shut: ['not in this run', 'no <menu>'], old: [null, 'not in this run'] });
+    assert.match(result.text, /^0 of 7 pages changed, in 0 of 7 views; 6 not drawn on both sides/);
     await opened(result, {}, async (page) =>
     {
         const first = page.locator('main > *').first();
         assert.match(await first.innerText(), /^Not drawn on both sides/);
         assert.match(await first.innerText(), /shut: before: not in this run; after: no <menu>/);
-        assert.equal(await first.locator('a').count(), 3);
-        assert.match(await page.locator('header').innerText(), /Nothing changed in 1 view of 1 page, 4 not drawn/);
+        assert.equal(await first.locator('a').count(), 5);
+        assert.match(await page.locator('header').innerText(), /Nothing changed in 1 view of 1 page, 6 not drawn/);
     });
 });
 
-test('before-after: a masked thing that\'s gone is a change, and an idle mask is said', { skip: why }, async () =>
+test('before-after: what\'s masked is on the card, and an idle mask is said', { skip: why }, async () =>
 {
     const mask = [{ selector: '.who', reason: 'who is <on>' }, { selector: '.old', reason: 'long gone' }];
-    const result = await both({ a: `${words(2)}<b class="who" style="position:fixed;top:0;right:0">Ann</b>` }, { a: words(2) }, { mask });
+    const result = await both({ a: `<b class="who">Ann</b>${words(2)}` }, { a: `<b class="who">Ann</b>${words(3)}` }, { mask });
 
-    assert.deepEqual(result.changed.map((v) => v.masks[0].counts), [[1, 0]]);
+    assert.deepEqual(result.doubted, []);
     await opened(result, {}, async (page) =>
     {
-        assert.match(await page.locator('section.page').innerText(), /Masked: \.who \(1 before, 0 after\), who is <on>\./);
+        assert.match(await page.locator('section.page').innerText(), /Masked: \.who \(1\), who is <on>\./);
         assert.match(await page.locator('main > details').last().innerText(), /\.old: long gone \(nothing anywhere matches it\)/);
     });
+});
+
+test('before-after: a row more or less is let go only where it\'s background', { skip: why }, async () =>
+{
+    const page = (rule) => `${words(9)}<hr style="border:0;margin:0 -20px;height:${rule}px;background:red">${words(9, 9)}`;
+    const { changed: [view] } = await both({ a: page(1) }, { a: `<div style="height:60px;background:gold"></div>${page(2)}` });
+    assert.deepEqual([view.places.length, view.rounding.length], [1, 1], JSON.stringify(view));
 });
 
 test('before-after: a long page is cut, and what\'s pushed off its end isn\'t gone', { skip: why }, async () =>
 {
     const { changed, text } = await both({ a: words(700) }, { a: '<h1>New here</h1>' + words(700) });
     assert.equal(changed[0].places.length, 1);
-    assert.match(text, /after: only its first 16000 px of \d+ are shown and compared/);
+    assert.match(text, /after: only its first 16000 px were compared of \d+/);
 });
 
 test('before-after: words from the app or the caller are only words', { skip: why }, async () =>
@@ -308,7 +418,7 @@ test('before-after: the pictures are only pixels, exact or smaller', { skip: why
         kinds[file] = chunks;
     }
     assert.deepEqual(kinds, { '1-after.webp': ['VP8L'], '1-before.webp': ['VP8L'], '2-same.webp': ['VP8 '] });
-    await opened(result, {}, async (page) => assert.ok(await page.locator('img').evaluateAll((all) => all.every((i) => i.decode().then(() => i.naturalWidth === 390)))));
+    await opened(result, {}, async (page) => assert.deepEqual(await page.locator('img').evaluateAll((all) => Promise.all(all.map((i) => i.decode().then(() => i.naturalWidth)))), [390, 390]));
 });
 
 test('before-after: flips by a tap, a swipe and the keyboard, in the same place', { skip: why }, async () =>
@@ -320,6 +430,14 @@ test('before-after: flips by a tap, a swipe and the keyboard, in the same place'
     {
         const shown = () => page.locator('.side:not([hidden]) img').evaluateAll((all) => all.map((i) => i.alt.split(':')[0]));
         const stage = page.locator('.stage'), box = await stage.boundingBox();
+        await page.evaluate(() =>
+        {
+            window.said = [];
+            new MutationObserver((all) => all.forEach((m) => window.said.push(m.target.textContent))).observe(document.body, { subtree: true, childList: true });
+        });
+        const said = () => page.evaluate(() => { const live = [...document.querySelectorAll('[role=status], [aria-live]')].map((e) => e.textContent); return [live, window.said.filter((t) => live.includes(t)).length]; });
+        for (const side of await page.locator('.side').all())
+            assert.ok((await side.locator('b').boundingBox()).y + (await side.locator('b').boundingBox()).height <= (await side.locator('.win').boundingBox()).y, 'its name is over none of it');
         assert.deepEqual(await shown(), ['After']);
         await stage.tap();
         assert.deepEqual(await shown(), ['Before']);
@@ -339,10 +457,12 @@ test('before-after: flips by a tap, a swipe and the keyboard, in the same place'
         await swipe(100, 180, 250);
         assert.deepEqual(await shown(), ['Before']);
 
-        await page.getByRole('button', { name: 'After' }).press('Enter');
+        await page.getByRole('button', { name: 'After: a' }).press('Enter');
         assert.deepEqual(await shown(), ['After']);
         assert.equal(await page.getByRole('button', { name: 'After', pressed: true }).count(), 1);
-        await page.getByRole('button', { name: 'Next change' }).press('Enter');
+        assert.deepEqual(await said(), [[''], 0], 'a button that is pressed says so itself');
+        await page.getByRole('button', { name: 'Next change: a' }).press('Enter');
+        assert.deepEqual(await said(), [[`2 of 2: ${await page.locator('section.page > p').nth(1).innerText()}`], 1]);
         assert.match(await page.locator('.hand').innerText(), /2 of 2/);
 
         await page.getByRole('radio', { name: 'Flip' }).press('ArrowRight');
@@ -363,11 +483,19 @@ test('before-after: flips by a tap, a swipe and the keyboard, in the same place'
     });
 });
 
+test('before-after: without scripts, each view\'s pictures are a link away', { skip: why }, async () =>
+{
+    const result = await both({ a: words(3), b: words(3) }, { a: words(4), b: words(3) }, { widths: [390, 800] });
+    await opened(result, { javaScriptEnabled: false }, async (page) =>
+        assert.deepEqual(await page.locator('section.page a').evaluateAll((all) => all.map((e) => e.getAttribute('href'))),
+            ['pictures/1-before.webp', 'pictures/1-after.webp', 'pictures/2-before.webp', 'pictures/2-after.webp']));
+});
+
 test('before-after: the page itself has nothing cut, small, faint or unnamed', { skip: why }, async () =>
 {
     const axe = createRequire(import.meta.url)('axe-core').source;
     const site = (n) => ({ a: words(n), b: words(2 * n), c: words(3 * n), d: words(4 * n), same: words(2), ...n > 3 ? { new: words(2) } : {} });
-    const result = await both(site(3), site(4), { themes: ['light', 'dark'], mask: [{ selector: 'p:first-child', reason: 'the first' }] });
+    const result = await both(site(3), { ...site(4), odd: '<img src="/none.png" alt="">', b: `${words(8)}<img src="/none.png" alt="">` }, { accept: [{ doubt: '/other', reason: 'the other' }], themes: ['light', 'dark'], mask: [{ selector: 'p:first-child', reason: 'the first' }] });
 
     for (const width of [390, 1280])
         for (const colorScheme of ['light', 'dark'])
@@ -393,12 +521,16 @@ test('before-after: refuses what can\'t work, and keeps no half of a run', { ski
     await assert.rejects(run({ a: words(1) }, { time: 'noon' }), /no such time: noon/);
     await assert.rejects(run({ a: words(1) }, { widths: [] }), /shoot: widths is empty/);
 
-    const a = await run({ a: words(1) });
-    await assert.rejects(beforeAfter(browser, a.out, a.out, { out: a.out }), /one of the runs/);
+    const a = await run({ a: words(1) }), b = await run({ a: words(1) });
+    await assert.rejects(join(a, b, { out: a.out }), /one of the runs/);
     assert.ok(await fs.stat(path.join(a.out, a.views[0].file)));
+
+    await assert.rejects(join(a, a), /is both runs/);
+    for (const [what, options] of [['time', { time: '2026-01-02T12:00:00Z' }], ['height', { height: 800 }]])
+        await assert.rejects(join(a, await run({ a: words(1) }, options)), new RegExp(`the runs differ in ${what}: `));
 
     /* As a run that's killed would leave it. */
     let half;
-    await run({ a: words(1) }, { out: a.out }, ['a'], { a: { open: async () => { half = await join(a, a).catch((e) => e.message); } } });
+    await run({ a: words(1) }, { out: a.out }, ['a'], { a: { open: async () => { half = await join(a, b).catch((e) => e.message); } } });
     assert.match(half, /ENOENT.*views\.json/);
 });
