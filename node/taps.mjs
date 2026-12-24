@@ -37,9 +37,6 @@ const CLICK_MS = 1000;
 const PARTS = 4;
 /* An answer still there so long after the last reply is there to stay. */
 const HOLD_MS = 250;
-/* Sooner after the click may as well be before it. Pages are told the time to
-   0.1 ms, and a `mouseup' just before a click has been seen 0.023 ms after. */
-const EDGE_MS = 0.03;
 /* What's left to do as a run ends, on a page that may be frozen. */
 const END_MS = 1000;
 /* What Playwright says when a page was left under a question to it. */
@@ -87,7 +84,7 @@ const rivals = (t, at, all, fits) => all.filter((o) => o !== t && o.downAt !== n
     && (!o.down || o.keyed !== t.keyed || met(o).includes(o.id) && fits(o) || !true_(o) && met(o).includes(t.id)));
 
 /* A request counts only if it's known to have left after the click. */
-const isAfter = (t, r) => r.left !== null && t.clicked !== null && r.left - t.clicked >= EDGE_MS;
+const isAfter = (t, r) => r.left !== null && t.clicked !== null && r.left > t.clicked;
 
 /* A tap's requests, by what they can prove. */
 const requestsOf = (t, all, sent) =>
@@ -158,8 +155,8 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
         if (!(answered && alone) && [...own, ...shared, ...early].some((r) => r.anyones))
             return ['unclear', 'a request left, but `request\' would take it for any tap\'s, or the page\'s own: have it look at `tap\'', false];
         if (early.length)
-            return ['unclear', t.clicked === null ? 'the page\'s clock is Playwright\'s (page.clock), so whether its request left after the click isn\'t known: go by `answered\' alone'
-                : 'such a request left before the click too, or too close to it to tell, so the click may have sent none', !settled];
+            return ['unclear', t.clicked === null ? 'the browser didn\'t say when the click was (has the page a console.timeStamp of its own?), so whether its request left after it isn\'t known: go by `answered\' alone'
+                : 'such a request left before the click too, or isn\'t known to have left after it, so the click may have sent none', !settled];
         if (!first && shared.length)
             return ['unclear', `${plural(shared.length, 'request')} could be its own or ${others(whose)}'s`, !settled];
         if (!first)
@@ -297,7 +294,7 @@ const pasts = new WeakMap();
 const run = async (page, { target, count, key, request, answered, delay, pressOf, paceOf, reachOf, late, wait, seed }) =>
 {
     const roll = random(seed), all = [], sent = [], byReq = new Map(), notes = [];
-    const expression = `(${observe})(${key ? source(key) : 'null'})`;
+    const id = randomUUID(), expression = `(${observe})(${key ? source(key) : 'null'}, '${id}')`;
     const kept = pasts.get(page) ?? [], past = kept.map((t) => Object.assign(t, { past: true })), keyed = String(key);
     pasts.set(page, kept);
     const limit = Math.max(wait, CLICK_MS), start = Date.now();
@@ -337,11 +334,37 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         if (i >= 0)
             [{ at: r.at, left: r.left }] = left.splice(i, 1);
     };
-    const leaves = ({ request: { method, url, urlFragment = '' }, wallTime, timestamp, redirectResponse }) =>
+    /* When each click was, by its stamp, on the clock requests are timed by. */
+    const clicks = new Map();
+    const stamped = ({ title, metrics }) =>
     {
+        if (title.startsWith(id))
+            clicks.set(title, metrics.find((m) => m.name === 'Timestamp').value * 1000);
+    };
+    /* The browser times a request for a document late, once it's on its way,
+       but the page's process tells of asking for it and of clicks in order:
+       it left after the last click told of before it, if any. */
+    const goings = new Map();
+    const goes = ({ frameId, url }) =>
+    {
+        const to = `${frameId} ${url.split('#')[0]}`;
+        if (!goings.has(to))
+            goings.set(to, Math.max(0, ...clicks.values()) + 0.001);
+    };
+    const leftAt = ({ requestId, loaderId, frameId, timestamp, request: { url } }) =>
+    {
+        if (requestId !== loaderId)
+            return timestamp * 1000;
+        const to = `${frameId} ${url}`, at = goings.get(to) ?? null;
+        goings.delete(to);
+        return at;
+    };
+    const leaves = (sending) =>
+    {
+        const { request: { method, url }, wallTime, redirectResponse } = sending;
         if (redirectResponse)
             return;
-        const l = { of: `${method} ${url}${urlFragment}`, at: wallTime * 1000, left: timestamp * 1000 }, r = sent.findLast((s) => s.left === null && sames(s, l));
+        const l = { of: `${method} ${url}`, at: wallTime * 1000, left: leftAt(sending) }, r = sent.findLast((s) => s.left === null && sames(s, l));
         left.push(l);
         if (r)
             timed(r);
@@ -393,21 +416,12 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         await within(w.evaluate((o) => o.stop()), END_MS).catch(() => {});
         await within(w.dispose(), END_MS).catch(() => {});
     };
-    /* On the clock the browser times requests by, which nothing sets back. */
-    let origin = 0;
     const open = async () =>
     {
         const opened = await page.evaluateHandle(expression);
-        const times = await chrome.send('Performance.getMetrics').catch((e) => e);
         /* The page may answer after the run has given up on it. */
-        if (over || !times.metrics)
-        {
-            await stop(opened);
-            if (over)
-                return;
-            throw times;
-        }
-        origin = 1000 * times.metrics.find((m) => m.name === 'NavigationStart').value;
+        if (over)
+            return stop(opened);
         watch = opened;
     };
     const hear = async () =>
@@ -420,8 +434,6 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
                     t.cancelled = true;
                 else if (what !== 'click' || !landed(t))
                     t[what] = seen;
-                if (what === 'click' && t.click === seen && seen.time !== null)
-                    t.clicked = origin + seen.time;
             }
     };
     const listen = async () =>
@@ -519,7 +531,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         await within(looked()).catch(() => {});
 
         const t = { n, aim: null, target: null, id: null, answer: null, point: null, scrolled: false, pressMs,
-                    downAt: null, upAt: null, clicked: null, look: null, down: null, up: null, click: null,
+                    downAt: null, upAt: null, get clicked () { return clicks.get(this.click?.stamp) ?? null; }, look: null, down: null, up: null, click: null,
                     cancelled: false, left: false, stuck: false, shownAt: null, held: null, heldAt: null, beside: new Set(), keyed, past: false };
         let seen;
         try { seen = await within(again(() => look(n))); }
@@ -585,7 +597,10 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
                 return chrome.detach();
             chrome.on('Network.requestWillBeSent', leaves);
             await chrome.send('Network.enable');
+            chrome.on('Performance.metrics', stamped);
             await chrome.send('Performance.enable');
+            chrome.on('Page.frameRequestedNavigation', goes);
+            await chrome.send('Page.enable');
             if (delay && !over)
                 await chrome.send('Network.emulateNetworkConditions', { offline: false, latency: delay, downloadThroughput: -1, uploadThroughput: -1 });
             if (!over)
@@ -630,7 +645,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         notes.push(`${plural(fast.length, 'request')} answered sooner than the ${delay} ms delay: it doesn't slow what page.route() answers itself`);
 
     const said = verdicts();
-    const seen = (m) => { if (!m) return null; const { met: _, shows: __, time: ___, ...rest } = m; return rest; };
+    const seen = (m) => { if (!m) return null; const { met: _, shows: __, stamp: ___, ...rest } = m; return rest; };
     const plain = (r, t) => ({ method: r.req.method(), url: pathOf(r.req.url()), afterMs: Math.round(r.at - t.upAt), status: r.status, error: r.error,
                                tookMs: r.doneAt === null ? null : Math.round(r.doneAt - r.at) });
     return report(all.map((t, i) => ({

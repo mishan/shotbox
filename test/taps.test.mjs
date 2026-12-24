@@ -577,20 +577,43 @@ test('taps: a request that left before the click is not the click\'s', { skip: w
     }
 });
 
-test('taps: on a page with Playwright\'s clock, no request is known to be the click\'s', { skip: why }, async () =>
+/* The browser times what goes to another page only once it's on its way. */
+test('taps: whatever sends it, a request counts from the click on and never from just before', { skip: why }, async () =>
 {
-    const alone = { request: undefined };
-    for (const [handler, options, outcome] of [['onpointerup', {}, 'unclear'], ['onpointerup', { answered: undefined }, 'unclear'], ['onclick', {}, 'unclear'],
-        ['onclick', { answered: undefined }, 'unclear'], ['onclick', alone, 'answered'], ['ondblclick', {}, 'ignored']])
-        await on(`${shop('a')}<script>buy = () => {}; $('button').${handler} = () => { send('slow').then(() => sold('a')); send('a') }</script>`, async (page) =>
-        {
-            await page.clock.install();
-            await page.reload();
-            const r = await taps(page, { target: 'button', ...QUICK, ...ALL, ...options });
-            assert.deepEqual(outcomes(r), [outcome], `${handler}: ${r.text}`);
-            if (outcome === 'unclear')
-                assert.match(r.taps[0].why, /page\.clock/);
-        });
+    const sends = {
+        fetch: `fetch('/buy/a', { method: 'POST' })`,
+        beacon: `navigator.sendBeacon('/buy/a')`,
+        location: `location.href = '/buy/a#now'`,
+        link: `$('a').click()`,
+        'form, posted': `$('form').submit()`,
+        'form, asked for': `$('form').method = 'get'; $('form').requestSubmit()`,
+        frame: `$('iframe').src = '/buy/a'`,
+    };
+    for (const clock of [false, true])
+        for (const [what, js] of Object.entries(sends))
+            for (const [handler, outcome] of [['pointerup', 'unclear'], ['mouseup', 'unclear'], ['click', 'sent']])
+                await on(`${shop('a')}<a href="/buy/a"></a><form action="/buy/a" method="post"></form><iframe></iframe>
+                    <script>buy = () => {}; $('button').on${handler} = () => { ${js} }</script>`, async (page) =>
+                {
+                    if (clock)
+                    {
+                        await page.clock.install();
+                        await page.reload();
+                    }
+                    const r = await taps(page, { target: 'button', ...QUICK, request: (req, tap) => tap.name === 'Buy now!' && new URL(req.url()).pathname === '/buy/a' });
+                    assert.deepEqual(outcomes(r), [outcome], `${what} on ${handler}${clock ? ', by a clock of its own' : ''}: ${r.text}`);
+                });
+});
+
+test('taps: where the page keeps the click\'s time back, no request is known to be the click\'s', { skip: why }, async () =>
+{
+    for (const [options, outcome] of [[ALL, 'unclear'], [{ ...ALL, answered: undefined }, 'unclear'], [{ ...ALL, request: undefined }, 'answered']])
+    {
+        const r = await tapped(`${shop('a')}<script>console.timeStamp = () => { throw new Error('no') }</script>`, options);
+        assert.deepEqual(outcomes(r), [outcome], r.text);
+        if (outcome === 'unclear')
+            assert.match(r.taps[0].why, /go by `answered' alone/);
+    }
 });
 
 /* A page whose every question, and those of what it gives, waits for `ask'. */

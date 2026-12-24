@@ -10,7 +10,7 @@
  * returns is held by a handle, not by the window, for the page not to see.
  */
 
-export const observe = (keyOf) =>
+export const observe = (keyOf, run) =>
 {
     const NOTABLE = 'a[href], button, input, select, textarea, summary, label, dialog, [role], [id], [data-testid]';
     /* Each takes a tap for itself, whatever it's in. */
@@ -129,14 +129,8 @@ export const observe = (keyOf) =>
             moved: box && { x: Math.round(box.x - aim.box.x), y: Math.round(box.y - aim.box.y) },
             met: [...over, ...label?.control ? [label.control] : []].map(keyOf ? ownKey : looks).filter((k) => k !== null),
             shows: showing(aim.answer),
-            time: time(),
         };
     };
-
-    /* The time since the page began, or null where a clock of its own is in the
-       place of the browser's, whose method won't read that. */
-    const { now } = Performance.prototype;
-    const time = () => { try { return now.call(performance); } catch { return null; } };
 
     /* ---- the answer ---- */
 
@@ -182,6 +176,7 @@ export const observe = (keyOf) =>
     /* ---- what's told, and when ---- */
 
     const told = [], asked = [], aims = [], fingers = new Map();
+    let clicks = 0;
     const tell = (n, what, seen) => { told.push({ n, what, seen }); asked.shift()?.(told.splice(0)); };
 
     const heard = {
@@ -197,7 +192,14 @@ export const observe = (keyOf) =>
         /* Its target is still what the finger came down on. */
         pointerup (e, aim) { tell(aim.n, 'up', moment(aim, aim.x, aim.y, deepest(aim.x, aim.y))); },
         pointercancel (e, aim) { tell(aim.n, 'cancel', null); },
-        click (e, aim) { tell(aim.n, 'click', moment(aim, aim.x, aim.y, e.composedPath()[0])); },
+        click (e, aim)
+        {
+            const stamp = `${run} ${aim.n} ${++clicks}`;
+            /* The browser tells us when, to the microsecond, and the page and
+               its console nothing. A page's own may do anything. */
+            try { console.timeStamp(stamp); } catch { /* Then it isn't known. */ }
+            tell(aim.n, 'click', { ...moment(aim, aim.x, aim.y, e.composedPath()[0]), stamp });
+        },
     };
     const hear = (e) =>
     {

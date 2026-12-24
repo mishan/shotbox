@@ -306,18 +306,21 @@ acts before the click, as the finger comes down or, on `pointerup` or
 service worker answered, which may never have been sent (`serviceWorkers:
 'block'` in the context keeps them out).
 
-A request counts only if it's known to have left after the click. With
-Playwright's `page.clock` installed a page can't say when the click was, so
-there every tap with a `request` that was sent is `unclear`: go by
-`answered` alone. A request within 0.03 ms of the click is `unclear` too. A
-page is told the time to 0.1 ms, so one sent on `mouseup`, just before the
-click, can still pass for the click's, but none in 2,880 did.
+A request counts only if it's known to have left after the click. The browser
+times both, on one clock and to the microsecond, so one sent on `mouseup`,
+just before the click, isn't taken for the click's, and Playwright's
+`page.clock` changes nothing. A new document, from a link, a form or
+`location`, is asked for before the browser times it, so what counts is
+whether the page asked before the click. On a page that has a
+`console.timeStamp` of its own the click's time isn't known, and every tap
+whose `request` was sent is `unclear`: go by `answered` alone.
 
 What it doesn't notice:
 
-- a page that by itself, just after the click, sends the very request or
-  shows the very answer asked for, or whose own traffic, which a `request`
-  that doesn't look at `tap` would take, first leaves then;
+- a page that by itself, or by a timer set during the press, sends the very
+  request or shows the very answer asked for just after the click, or whose
+  own traffic, which a `request` that doesn't look at `tap` would take, first
+  leaves then;
 - an answer that's taken back after the second look, or that blinks between
   two; or one that's drawn out of view or under something;
 - a tap that does what it's for and another's work too;
@@ -346,7 +349,7 @@ of everything of the target's kind: about 1 ms with a `key`, and up to about
 12 ms without one on a page with thousands of buttons. While
 taps wait for an answer, the page is asked for all of theirs every 50 ms,
 which is also how exact `answeredMs` is. A page could notice only by having
-replaced `addEventListener`.
+replaced `addEventListener` or `console.timeStamp`.
 
 `npm install --save-dev shotbox`. Its `package.json` is at the top of the
 repository, since npm installs from the top of a git repository and
