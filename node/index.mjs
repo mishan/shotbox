@@ -12,6 +12,8 @@ export { film } from './film.mjs';
 export { frames, steady } from './frames.mjs';
 export { gif } from './gif.mjs';
 export { launch, until } from './launch.mjs';
+export { layout } from './layout.mjs';
 export { mutated } from './mutate.mjs';
 export { sealed } from './sealed.mjs';
 export { serve } from './serve.mjs';
+export { sweep } from './sweep.mjs';

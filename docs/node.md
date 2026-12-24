@@ -4,8 +4,8 @@
 pieces several projects had copied between them:
 
 ```js
-import { serve, checks, pageErrors, launch, until, gif, sealed,
-         dress, film, frames, steady, accessible, mutated } from 'shotbox';
+import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
+         dress, film, frames, steady, accessible, mutated, sweep } from 'shotbox';
 ```
 
 - `serve(dir, port = 0)`: a static server on localhost that serves ES
@@ -16,6 +16,11 @@ import { serve, checks, pageErrors, launch, until, gif, sealed,
 - `checks()`: `check(cond, what)` and `skip(what)` print `ok`, `FAIL` or
   `skip` lines; `done()` prints the tally and returns the exit status.
 - `pageErrors(page)`: every uncaught exception and `console.error`.
+- `layout(page, { touch, kinds, ignore })`: what's cut off, covered, off
+  the side, overlapping, too small, broken, squeezed, spilled or faint in the
+  page as it stands: [Layout](#layout).
+- `sweep(context, pages, options)`: that for every page at every width, theme
+  and text size, against the last release's list: [Sweep](#sweep).
 - `launch(cmd, args)`: a program in its own process group, with `kill()`
   that reaches its children and `why()` that says how it ended and what it
   printed. `until(test, ms)` polls.
@@ -82,8 +87,123 @@ await gif(await reel.end(), 'demo.gif', { from: reel.from });
 ```
 
 It has TypeScript declarations, written by hand beside each module and
-checked by `npm run types`. `dress`, `film` and `pageErrors` take
+checked by `npm run types`. `dress`, `film`, `layout` and `pageErrors` take
 Playwright's `Page`, so they want Playwright's own types installed.
+
+## Layout
+
+```js
+const { findings, notes } = await layout(page, {
+    touch: 44,
+    ignore: [{ selector: '.ticker', kind: 'cut', reason: 'it scrolls by' }],
+});
+for (const f of findings)
+    console.log(`${f.selector} "${f.name}": ${f.detail}`);
+t.check(findings.length === 0, 'nothing wrong with the layout');
+```
+
+Each finding is `{ id, kind, selector, name, box, detail }`, and `by`, the
+other element, where there are two. `id` is the kind, for some how (`cut
+across`), and the selectors, so the same fault has the same one at another
+width and in another run, as long as the page's elements are the same;
+`selector` is Playwright's (`>>` goes into a shadow root, and `css:light=`
+keeps out of one); `box` is in the viewport, as `boundingBox()` is. Neither
+`name` nor `detail` ever has what's typed in a field.
+
+| Kind | What it finds | What it lets be |
+|---|---|---|
+| `cut` | text cut off by its box, one it's in, or a shape; a column or button pushed wholly out of its box; the words of a submit button, a placeholder or a select's choice; an ellipsis or clamp with the rest nowhere; a word broken in two; a picture (with `alt`) cut on one side | a scroller, a carousel, a ticker, a closed panel; an ellipsis whose link, `title`, `aria-label` or whole text elsewhere on the page gives the rest, or a button that says more (neither excuses a price), or a clamp beside a link or a button that opens it; a preview with an `aria-expanded` button beside it; an address, a code or a drop cap broken; a picture cropped evenly |
+| `covered` | a control that a press at its middle doesn't reach, text with something drawn over it, the end of a page under a fixed bar, the focus behind a bar; under a status message or a dialog that came by itself too | what scrolls out from under it; an open menu, popover or modal dialog, a dialog with the focus, what an `aria-expanded` button says it controls; a control's label, or a clear input laid over its drawing |
+| `outside` | what makes the page scroll sideways; what's past an edge nothing scrolls to; a fixed box that doesn't fit the screen | what's in a scroller; what's put wholly off the side by its position or a transform (a drawer, a skip link) |
+| `overlap` | two texts, a text's own lines, or two controls, in one place; words pushed onto a picture's edge | words within a picture or put there by their position, tight lines, a faint word behind others, a button on a card or in a field, a row of faces, turned text |
+| `small` | a control with less than `touch` px (24) either way for a finger, its label and `::after` counted | WCAG 2.2's exceptions: a link or button in a line of text or wrapped to the next, the browser's own check box and, at 24 px and under, room round it |
+| `broken` | a picture that didn't load, a link or button that draws nothing, text such as `undefined`, `NaN`, `[object Object]` or `{{name}}` | `undefined` and `NaN` in code, and in the prose of a page that has code; "an undefined ..."; a swatch, or a link laid over its card |
+| `squeezed` | a column so narrow that it breaks every few letters | lines broken by hand, scripts written without spaces |
+| `contrast` | text under WCAG's ratio for its size, by [axe-core](https://github.com/dequelabs/axe-core) | what's disabled |
+| `spilled` | text, a control or a picture past the edge of a card, a button or anything else with a border or a color of its own | a badge or a face set over the edge by its position or margin; what floats |
+
+All of them leave out what's hidden, `inert` or for screen readers only,
+and what's behind an open modal dialog. Of what's `aria-hidden` they look
+at the words, which are still there to see. `kinds` measures
+only some. An `ignore` needs a `selector` (CSS, matched against the element
+or the one in `by`), a `kind` and a `reason`; one that ignores nothing is
+itself a finding, of kind `ignore`.
+
+`notes` is what it can't tell, in the same form, so that no finding isn't
+taken for all well: pictures still to load, animations still to end, an
+iframe, which it doesn't look into (give `layout` the frame,
+`page.frame(...)`), and how much is out of view.
+
+It changes nothing: it doesn't scroll, focus, or add to the page. So what
+covers what, and how much of a control a finger reaches, are asked of the
+browser only in the viewport, but for bars at the end of the page; the rest
+is measured by its boxes. Scroll and call it again, or open the page in a
+tall viewport. Let what's moving finish first; what never stops, a ticker
+say, is let be where it goes, but not a thing that pulses. A page of 3,000
+elements takes about 0.5 s, and 1 s with all of it in view; more with
+thousands of findings.
+
+It can't see: something drawn over text with `pointer-events: none`; a
+closed shadow root; a CSS background that didn't load; a list cut between
+two rows.
+
+`contrast` needs axe-core, which is optional: `npm install --save-dev
+axe-core`. Without it a note says contrast wasn't measured. What axe isn't
+sure of is a note too, and only with a ratio under the limit: a lone letter,
+say, but not words on a picture, which have none. Axe takes a page with no
+background for white, even in a dark `color-scheme`, and doesn't reckon
+with a `filter`; `shotbox a11y contrast` measures the pixels. For names,
+roles, labels, `alt` and ARIA, use axe-core itself.
+
+## Sweep
+
+```js
+const { fresh, text } = await sweep(context, [
+    { name: 'home', url: '/' },
+    { name: 'menu', url: '/', open: (page) => page.click('#menu') },
+    { name: 'sign-in', url: '/login', context: guest },
+], {
+    widths: [320, 390, 768, 1280], themes: ['light', 'dark'], textSizes: [100, 200],
+    groups: { "a row's photo": '.row img' },
+    out: 'sweep', known: 'layout-known.json', save: process.argv.includes('--save'),
+});
+console.log(text);
+process.exitCode = fresh.length ? 1 : 0;
+```
+
+A CommonJS project, such as Playwright tests in TypeScript with no
+`"type": "module"`, imports it from `shotbox/sweep`.
+
+It loads each page in each combination, waits for fonts and for animations
+that end, calls `layout` at the top and at the end of the page (after
+`open`, only as it stands), and says each fault once, with its pages,
+widths, themes and text sizes. `textSizes` is the browser's own text size,
+in percent, which text in `rem` follows and text in `px` doesn't; it needs
+Chromium. `touch`, `kinds` and `ignore` are `layout`'s, and a page can have
+an `ignore` of its own; an ignore is a fault only where it ignored nothing
+on any page, and a page's own, nothing on that page.
+
+**The same thing on each page.** `groups` names CSS selectors whose size,
+height, text size and gap to what comes next should be the same on every
+page at one width. A page where they differ among themselves is left out of
+that comparison, and so is the size of what has words in it. A difference
+is a fault of kind `differs`: `size 120 x 120 px on home; 48 x 48 px on
+pet`. A group that's on no page is a fault too.
+
+**Only what's new.** `known` is a JSON file with one line a fault and page.
+`fresh` has what isn't in it; the rest is a number in `text`. `save: true`
+writes it anew, which is for after a release, and goes in the repository.
+A fault keeps its line in another row of a list (but not in a `nav`), at
+another width and with other words, so one that spreads to another row or
+width isn't new. A difference has a line for each two pages, with what they
+measure, so one that grows is new. A page that answers with an error, goes
+to another address or whose `open` throws is always new (kind `page`), and
+while there is one `save` leaves the file as it was and nothing of that
+page is counted as gone. Without the file, and
+without `save`, it throws.
+
+`out` gets `report.txt`, `report.json` and `crops`, a picture of each fault
+no bigger than 480 by 320. `notes` are `layout`'s, and never fail anything.
 
 `npm install --save-dev shotbox`. Its `package.json` is at the top of the
 repository, since npm installs from the top of a git repository and

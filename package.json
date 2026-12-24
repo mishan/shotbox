@@ -15,8 +15,10 @@
     "./frames": "./node/frames.mjs",
     "./gif": "./node/gif.mjs",
     "./launch": "./node/launch.mjs",
+    "./layout": "./node/layout.mjs",
     "./mutate": "./node/mutate.mjs",
-    "./sealed": "./node/sealed.mjs"
+    "./sealed": "./node/sealed.mjs",
+    "./sweep": "./node/sweep.mjs"
   },
   "bin": { "shotbox-serve": "node/serve.mjs" },
   "files": ["node"],
@@ -31,8 +33,11 @@
     "types": "tsc",
     "prepublishOnly": "tsc"
   },
+  "peerDependencies": { "axe-core": "^4.10.0" },
+  "peerDependenciesMeta": { "axe-core": { "optional": true } },
   "devDependencies": {
     "@types/node": "22.20.4",
+    "axe-core": "4.14.1",
     "playwright": "1.63.0",
     "typescript": "5.9.3"
   }
