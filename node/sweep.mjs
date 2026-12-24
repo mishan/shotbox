@@ -106,13 +106,12 @@ const differences = (views, groups) =>
     {
         const uneven = [...collect(views.filter((v) => v.groups[name]?.[what]), (v) => `${v.width}/${v.theme}/${v.textSize}`).values()].flatMap((set) =>
         {
-            const sorts = [];
-            const by = [...collect(set, (v) =>
-            {
-                const got = v.groups[name][what];
-                const like = sorts.find((s) => s.every((n, i) => Math.abs(n - got[i]) <= 1)) ?? sorts[sorts.push(got) - 1];
-                return like.map(Math.round).join(' x ');
-            })];
+            /* From the least up, so that which page came first is nothing to it. */
+            const sorts = [], like = (got) => sorts.find((s) => s.every((n, i) => Math.abs(n - got[i]) <= 1));
+            for (const got of set.map((v) => v.groups[name][what]).sort((a, b) => a[0] - b[0] || a[1] - b[1]))
+                if (!like(got))
+                    sorts.push(got);
+            const by = [...collect(set, (v) => like(v.groups[name][what]).map(Math.round).join(' x '))];
             return by.length < 2 ? [] : [{ set, detail: by.map(([value, l]) => `${value} px on ${each(l, (v) => v.page).join(', ')}`).join('; '),
                 keys: by.flatMap(([a, l], n) => by.slice(n + 1).flatMap(([b, m]) => l.flatMap((v) => m.map((w) =>
                     `differs: ${name}: ${what}: ${[`${v.page} ${a}`, `${w.page} ${b}`].sort().join(', ')}`)))) }];
@@ -140,26 +139,32 @@ const where = (views, all) =>
 /* A small picture of a fault, scrolled to if it's out of view, and back. */
 const crop = async (page, { selector, box }, file) =>
 {
-    const [x, y, w, h] = await page.evaluate(() => [scrollX, scrollY, innerWidth, innerHeight]);
-    let at = box;
+    const [w, h] = await page.evaluate(() => [innerWidth, innerHeight]);
+    let moved = null;
 
     if (box.y < 0 || box.y + Math.min(box.height, CROP.height) > h || box.x < 0 || box.x >= w)
     {
-        const it = page.locator(selector);
-        await it.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }));
-        at = await it.boundingBox();
+        moved = await page.locator(selector).evaluateHandle((e) =>
+        {
+            const was = [];
+            for (let a = e; a; a = a.assignedSlot ?? a.parentElement ?? a.getRootNode().host)
+                was.push([a, a.scrollLeft, a.scrollTop]);
+            e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+            return was;
+        });
     }
 
-    const left = Math.max(0, at.x - CROP.margin), top = Math.max(0, at.y - CROP.margin);
     try
     {
+        const at = moved ? await page.locator(selector).boundingBox() : box;
+        const left = Math.max(0, at.x - CROP.margin), top = Math.max(0, at.y - CROP.margin);
         await page.screenshot({ path: file, clip: { x: left, y: top,
             width: Math.min(CROP.width, at.x + at.width + CROP.margin - left, w - left),
             height: Math.min(CROP.height, at.y + at.height + CROP.margin - top, h - top) } });
     }
     finally
     {
-        await page.evaluate(([l, t]) => scrollTo({ left: l, top: t, behavior: 'instant' }), [x, y]);
+        await moved?.evaluate((was) => was.forEach(([e, left, top]) => e.scrollTo({ left, top, behavior: 'instant' })));
     }
     return file;
 };
@@ -258,7 +263,7 @@ export async function sweep (context, pages, {
         await page.setViewportSize({ width, height });
         await page.emulateMedia({ colorScheme: theme });
         if (chrome)
-            await chrome.send('Page.setFontSizes', { fontSizes: { standard: 16 * textSize / 100, fixed: 13 * textSize / 100 } });
+            await chrome.send('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * textSize / 100), fixed: Math.round(13 * textSize / 100) } });
 
         /* From elsewhere, or an address with a # in it wouldn't load again. */
         await page.goto('about:blank');
@@ -271,8 +276,11 @@ export async function sweep (context, pages, {
         await settle(page);
         /* A sign-in page has none of the faults of the page asked for. */
         const asked = new URL(first?.url() ?? page.url()), came = new URL(page.url()), hash = /#.*/.exec(p.url)?.[0];
-        if (asked.host !== came.host || asked.pathname !== came.pathname || hash && hash !== came.hash)
-            throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.hash}`);
+        /* What it asks for may be used and taken off, but not changed. */
+        const other = [...asked.searchParams].some(([k]) => came.searchParams.has(k)
+            && String(asked.searchParams.getAll(k)) !== String(came.searchParams.getAll(k)));
+        if (asked.host !== came.host || asked.pathname !== came.pathname || other || hash && hash !== came.hash)
+            throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.search}${came.hash}`);
         if (p.open)
         {
             await p.open(page, view);

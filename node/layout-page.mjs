@@ -133,28 +133,38 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
        go with state) and no id that looks made up as the page was,
        or a row's own. */
     const selectors = new Map();
+    /* How many Playwright finds, which looks through open shadow roots. */
+    const matches = (home, s) => home.querySelectorAll(s).length
+        + [...home.querySelectorAll('*')].reduce((n, e) => shadowOf(e) ? n + matches(shadowOf(e), s) : n, 0);
     const selector = (el) =>
     {
         if (selectors.has(el))
             return selectors.get(el);
         const home = el.getRootNode(), steps = [];
+        let through = false;
 
         for (let e = el; e; e = parentOf(e))
         {
             const id = /^[a-z][\w-]*$/i.test(e.id) && !(e.closest('li, tr, article') ? /\d/ : /\d{3}/).test(e.id) && `#${e.id}`;
             const test = e.dataset?.testid && `[data-testid=${JSON.stringify(e.dataset.testid)}]`;
-            const own = [test, id].find((s) => s && home.querySelectorAll(s).length === 1);
+            const own = [test, id].find((s) => s && home.querySelectorAll(s).length === 1
+                && (!home.host || matches(home, s) + matches(home.host, s) === 1));
 
             if (own || e === document.body || e === root)
             {
                 steps.unshift(own || e.localName);
                 break;
             }
+            through ||= Boolean(shadowOf(parentOf(e) ?? e));
             const twins = siblings(e).filter((c) => c.localName === e.localName);
             steps.unshift(CSS.escape(e.localName)
                           + (twins.length > 1 ? `:nth-of-type(${twins.indexOf(e) + 1})` : ''));
         }
-        selectors.set(el, (home.host ? `${selector(home.host)} >> ` : '') + steps.join(' > '));
+        const path = steps.join(' > ');
+        /* Only the page's own, or from the top of the root, if it isn't the
+           one there is. */
+        const one = !shadowed || !through && matches(home, path) === 1;
+        selectors.set(el, home.host ? `${selector(home.host)} >> ${one ? '' : ':scope > '}${path}` : `${one ? '' : 'css:light='}${path}`);
         return selectors.get(el);
     };
 

@@ -21,6 +21,7 @@ export interface SweepPage
 {
     /** Its own; the saved list and the report go by it. */
     name: string;
+    /** One that ends at another host, path or #, or with a changed query, is a fault. */
     url: string;
     /** After it loads: open a menu, wait for a row. */
     open? (page: Page, view: SweepView): Promise<unknown>;

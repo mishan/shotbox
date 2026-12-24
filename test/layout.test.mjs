@@ -425,6 +425,21 @@ test('layout: pages that take a name it needs', { skip: why }, async () =>
     });
 });
 
+test('layout: a selector finds one thing, as Playwright looks through shadow roots', { skip: why }, async () =>
+{
+    const bad = (words, id = '') => `<p ${id}>${words} undefined</p>`;
+    await on(`${bad('one', 'id="message"')}<x-a><div>${bad('two')}</div></x-a><x-b></x-b>`, async (page) =>
+    {
+        await page.evaluate((html) => document.querySelectorAll('x-a, x-b').forEach((e, n) => e.attachShadow({ mode: 'open' }).setHTMLUnsafe(html[n])),
+            [`<div>${bad('three', 'id="message"')}<slot></slot></div>`,
+             `<div>${bad('four')}<div>${bad('five')}</div></div><x-c><template shadowrootmode="open"><p id="deep">Fine</p></template></x-c><p id="deep">six undefined</p>`]);
+        const { findings } = await layout(page, { kinds: ['broken'] });
+        assert.equal(findings.length, 6);
+        for (const f of findings)
+            assert.equal(await page.locator(f.selector).textContent(), f.name, f.selector);
+    });
+});
+
 test('layout: what goes away between axe\'s look and its own is let go', { skip: why }, async () =>
 {
     await on('<x-card></x-card>', async (page) =>

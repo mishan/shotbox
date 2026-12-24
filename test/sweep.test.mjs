@@ -143,6 +143,10 @@ test('sweep: what should be the same on each page, and isn\'t', { skip: why }, a
     /* A tall button is one line high all the same. */
     const button = (h) => photo(48).replaceAll('<b>', `<b style="height:${h}px;box-sizing:border-box;padding:10px 0">`);
     assert.deepEqual((await differs({ a: button(44), b: button(64) })).map(([, d]) => d), ['height 44 px on a; 64 px on b']);
+    /* Within a pixel of one but not of the other, whichever page is first. */
+    const near = Object.entries({ a: photo(48), b: photo(49), c: photo(50) });
+    for (const pages of [near, [near[1], near[0], near[2]], near.toReversed()])
+        assert.match((await differs(Object.fromEntries(pages))).map(([, d]) => d).join(), /^size .*48 x 48 px on (a, b|b, a)/);
     /* One width against itself, not against another. */
     const each = `<style>@media (max-width: 500px) { .photo { width: 30px !important } }</style>${photo(48)}`;
     assert.deepEqual(await differs({ a: each, b: each }), []);
@@ -219,6 +223,17 @@ test('sweep: refuses what can\'t work before it loads a page', { skip: why }, as
     assert.equal(await fs.readFile(known, 'utf8'), '["a: cut"]');
 });
 
+test('sweep: a crop puts back every scroller it moved', { skip: why }, async () =>
+{
+    const cut = (words) => `<p style="width:60px;overflow:hidden;white-space:nowrap">${words}</p>`;
+    const list = `<div id="list" style="height:200px;overflow:auto">${cut('First of the words')}<div style="height:900px"></div>${cut('Last of the words')}</div>`;
+
+    const { faults } = await over({ a: `${list}<p id="down" style="height:2000px">Down</p><script>addEventListener('scroll', () =>
+        { if (scrollY > 900) document.querySelector('#down').textContent = 'list at ' + document.querySelector('#list').scrollTop + ' undefined'; })</script>` },
+        { widths: [400], out: path.join(dir, 'nested') });
+    assert.deepEqual(faults.map((f) => f.name), ['First of the words', 'Last of the words', 'list at 0 undefined']);
+});
+
 test('sweep: taking crops changes nothing else', { skip: why }, async () =>
 {
     const site = { a: `<div style="position:fixed;left:1500px"><input aria-label="Find" placeholder="Search by name, color or breed" style="width:80px"></div>${CUT}`,
@@ -249,6 +264,12 @@ test('sweep: goes by the address asked for, and not by where it came', { skip: w
     const { faults } = await over({ 'in/here': '<p>Fine</p>', away: '<script>if (location.host === "site.test") location.replace("http://login.test/away")</script>' },
         { widths: [400] }, { 'in/here': { url: 'in/here' } });
     assert.deepEqual(faults.map((f) => f.detail), ['/away: went to http://login.test/away']);
+
+    /* Taken off or added to, an address is still the one asked for. */
+    const query = (to) => over({ a: `<script>history.replaceState(0, '', '/a${to}')</script>` }, { widths: [400] }, { a: { url: '/a?view=billing' } });
+    assert.deepEqual((await query('?view=login')).faults.map((f) => f.detail), ['/a?view=billing: went to /a?view=login']);
+    for (const fine of ['', '?tab=1&view=billing'])
+        assert.deepEqual((await query(fine)).faults, []);
 });
 
 test('sweep: a page that wasn\'t looked at says nothing of what it had', { skip: why }, async () =>
@@ -272,6 +293,9 @@ test('sweep: at the browser\'s larger text, and with a menu open', { skip: why }
     }, { widths: [400], textSizes: [100, 200] }, { menu: { open: (page) => page.click('button') } });
 
     assert.deepEqual(brief(faults), ['cut text 400 px, 200% text', 'cut menu 400 px']);
+
+    /* A part of a pixel, for either of its two sizes, is refused. */
+    assert.deepEqual((await over({ a: '<p>Fine</p>' }, { widths: [400], textSizes: [110, 125, 150] })).faults, []);
 });
 
 test('sweep: what comes in moving has stopped first', { skip: why }, async () =>
