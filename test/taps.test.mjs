@@ -403,6 +403,14 @@ test('taps: scrolls to what is out of view', { skip: why }, async () =>
     assert.ok(r.taps[0].scrolled);
 });
 
+test('taps: a thing\'s key is its own, not that of what is in it', { skip: why }, async () =>
+{
+    const r = await tapped('<button id="buy" onclick="this.className = \'done\'"><span id="icon" style="display:block;height:50px">Buy</span></button>',
+        { key: (el) => el.id, request: undefined, answered: () => '.done' });
+    assert.deepEqual(outcomes(r), ['answered'], r.text);
+    assert.deepEqual(r.taps[0].click.under, r.taps[0].target);
+});
+
 test('taps: into a shadow root', { skip: why }, async () =>
 {
     const r = await on(`<x-buy id="host"></x-buy><script>$('x-buy').attachShadow({ mode: 'open' }).innerHTML = '<button><i>Buy</i></button>';
@@ -551,6 +559,8 @@ test('taps: a request that left before the click is not the click\'s', { skip: w
     for (const [what, page] of [
         ['fetched ahead as the finger came down', `${shop('a')}<script>buy = () => {}; $('button').onpointerdown = () => { send('a') }</script>`],
         ['and no click', `${shop('a')}<script>$('button').onpointerdown = () => { send('a'); $('button').disabled = true }</script>`],
+        ['sent as the finger is lifted', `${shop('a')}<script>buy = () => {}; $('button').onpointerup = () => { send('a') }</script>`],
+        ['and at the touch\'s end', `${shop('a')}<script>buy = () => {}; $('button').ontouchend = () => { send('a') }</script>`],
         ['asked for all the time', `${shop('a')}<script>buy = () => {}; send('a'); setInterval(() => send('a'), 100)</script>`],
     ])
     {
@@ -615,6 +625,26 @@ test('taps: ends on a page that freezes or crashes, and says so', { skip: why, t
     });
     assert.ok(crashed.wrong.length, crashed.text);
     assert.match(crashed.notes.join(), /stopped answering/);
+});
+
+test('taps: a page that answers too late to start on is left as it was', { skip: why }, async () =>
+{
+    const listening = `${shop('a')}<script>let n = 0;
+        for (const [name, by] of [['addEventListener', 1], ['removeEventListener', -1]])
+        {
+            const real = window[name];
+            window[name] = function (...args) { n += by; return real.apply(this, args); };
+        }</script>`;
+    await on(listening, async (page) =>
+    {
+        const held = page.evaluate(() => new Promise((ok) => setTimeout(() => { const end = Date.now() + 1800; while (Date.now() < end); ok(); }, 30)));
+        await new Promise((ok) => setTimeout(ok, 200));
+        await assert.rejects(taps(page, { target: 'button', ...QUICK, ...ALL }), /didn't answer in 1000 ms/);
+        await held;
+        await new Promise((ok) => setTimeout(ok, 500));
+        assert.equal(await page.evaluate('n'), 0);
+        assert.deepEqual(outcomes(await taps(page, { target: 'button', ...QUICK, ...ALL })), ['answered']);
+    });
 });
 
 test('taps: without a key, the request of one like it is not a dead one\'s', { skip: why }, async () =>
@@ -753,6 +783,22 @@ test('taps: two controls of one key are two things, if their requests and answer
     const slid = await tapped(`${two}<script>let n = 0; const now = buy; buy = (id) => { if (!n++) setTimeout(() => now(id), 700) };
         during(() => { if (!n) $('button').style.order = 1 })</script>`, own);
     assert.deepEqual(outcomes(slid), ['moved', 'unclear'], slid.text);
+});
+
+test('taps: what one tap takes away does not answer another whose thing was in it', { skip: why }, async () =>
+{
+    const page = (redraw) => `<main><div id="list">${'<li id="a"><button onclick="send(\'a\')">Buy now!</button></li>'}</div></main><p id="b"><button onclick="send('b').then(() => $('#list').remove())">Clear</button></p>
+        <script>if (${redraw}) setInterval(() => { const l = $('#list'); if (l) l.innerHTML = l.innerHTML; }, 60)</script>`;
+    for (const redraw of [false, true])
+    {
+        const r = await tapped(page(redraw), { target: (n) => ['#a button', '#b button'][n - 1], count: 2, key: (el) => el.closest('[id]').id,
+            answered: (tap) => ({ gone: tap.key === 'a' ? '#a' : '#list', still: 'main' }) });
+        assert.deepEqual(outcomes(r), ['unclear', 'unclear'], r.text);
+    }
+
+    const apart = await tapped(`<main>${shop('a', 'b')}</main><script>buy = (id) => send(id).then(() => $('#' + id + ' button').remove())</script>`,
+        { target: (n) => ['#a button', '#b button'][n - 1], count: 2, answered: (tap) => ({ gone: `#${tap.key} button`, still: 'main' }) });
+    assert.deepEqual(outcomes(apart), ['answered', 'answered'], apart.text);
 });
 
 test('taps: a key that has a part of a common word is no less its own', { skip: why }, async () =>

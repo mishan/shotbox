@@ -315,6 +315,10 @@ What it doesn't notice:
 - a tap that does what it's for and another's work too;
 - with no `request`, a page that shows an answer and is wrong, or sends more
   than 250 ms after it, and takes it back;
+- where the page has a clock of its own (Playwright's `page.clock`), a request
+  sent as the finger is lifted and not by the click;
+- now and then, a request sent on `mouseup`, which comes less than 0.1 ms
+  before the click;
 - without a `key`, one element used again for another row with the same words.
 
 It doesn't see a web socket's messages or a new tab, looks for an answer in

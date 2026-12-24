@@ -86,7 +86,7 @@ const rivals = (t, at, all, fits) => all.filter((o) => o !== t && o.downAt !== n
 /* A tap's requests, by what they can prove. */
 const requestsOf = (t, all, sent) =>
 {
-    const fit = sent.filter((r) => r.fits(t)), after = fit.filter((r) => r.at >= t.liftAt);
+    const fit = sent.filter((r) => r.fits(t)), after = fit.filter((r) => r.at >= t.clickAt);
     const own = [], shared = [], whose = new Set();
     for (const r of after)
     {
@@ -95,7 +95,7 @@ const requestsOf = (t, all, sent) =>
         (could.length ? shared : own).push(r);
         could.forEach((o) => whose.add(o));
     }
-    return { own, shared, early: fit.filter((r) => r.at < t.liftAt), rivals: [...whose] };
+    return { own, shared, early: fit.filter((r) => r.at < t.clickAt), rivals: [...whose] };
 };
 
 const others = (list) => `tap${list.length > 1 ? 's' : ''} ${list.map((t) => `${t.n}${t.past ? ' of an earlier run' : ''}`).join(', ')}`;
@@ -196,7 +196,7 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
    request's reply, or with no `request' to go by, all that left since. */
 const restsAt = (t, sent, request) =>
 {
-    const since = sent.filter((r) => r.at >= t.liftAt && (request ? r.fits(t) : r.at <= t.shownAt + HOLD_MS));
+    const since = sent.filter((r) => r.at >= t.clickAt && (request ? r.fits(t) : r.at <= t.shownAt + HOLD_MS));
     return since.some((r) => r.doneAt === null) || request && !since.length ? Infinity
         : Math.max(t.shownAt, ...since.map((r) => r.doneAt)) + HOLD_MS;
 };
@@ -319,17 +319,40 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
             throw new TypeError(`taps: request says true or false, not ${is instanceof Promise ? 'a promise' : is}`);
         return is;
     };
+    /* When the page sent it, by the browser's clock: this process hears of it
+       later, and a finger's lift and its click are less than 1 ms apart.
+       Playwright doesn't say which of the browser's requests is which. */
+    const left = [], sames = (r, l) => l.of === `${r.req.method()} ${r.req.url()}` && Math.abs(l.at - r.heardAt) < 1000;
+    const timed = (r) =>
+    {
+        const i = left.findLastIndex((l) => sames(r, l));
+        if (i >= 0)
+            [r.at, r.timed] = [left.splice(i, 1)[0].at, true];
+    };
+    const leaves = ({ request: { method, url, urlFragment = '' }, wallTime, redirectResponse }) =>
+    {
+        if (redirectResponse)
+            return;
+        const l = { of: `${method} ${url}${urlFragment}`, at: wallTime * 1000 }, r = sent.findLast((s) => !s.timed && sames(s, l));
+        left.push(l);
+        if (r)
+            timed(r);
+    };
     const began = (req) =>
     {
         const known = new Map();
         const says = (o, n) => { const k = `${past.indexOf(o)} ${o.n} ${n}`; if (!known.has(k)) known.set(k, boolean(req, { ...o.aim, n })); return known.get(k); };
-        const r = { req, at: Date.now(), doneAt: null, status: null, error: null, worker: false, to: null,
+        const heardAt = Date.now();
+        const r = { req, heardAt, at: heardAt, timed: false, doneAt: null, status: null, error: null, worker: false, to: null,
                     get anyones () { try { return boolean(req, NOBODY); } catch { return false; } },
                     fits: (t, n = t.n) => Boolean(t.aim) && says(t, n) };
         /* Where it's sent on to is part of its answer, not another request. */
         const from = byReq.get(req.redirectedFrom());
         if (!from)
+        {
             sent.push(r);
+            timed(r);
+        }
         byReq.set(req, from ?? r);
     };
     const ended = async (req, error) =>
@@ -343,7 +366,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
             return;
         const { startTime } = r.req.timing();
         /* The browser's own time, where this process was slow to hear. */
-        if (startTime > 0)
+        if (startTime > 0 && !r.timed)
             r.at = Math.min(r.at, startTime);
         Object.assign(r, { status: res?.status() ?? null, worker: res?.fromServiceWorker() ?? false,
                            error: error ?? (res ? null : 'no reply'), to: pathOf(req.url()) === pathOf(r.req.url()) ? null : pathOf(req.url()), doneAt: at });
@@ -357,7 +380,15 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
 
     /* As many questions stay open as a tap has answers, so that what a click
        that leaves the page has to say is out before the page is. */
-    const open = async () => { watch = await page.evaluateHandle(expression); };
+    const stop = (w) => within(w.evaluate((o) => o.stop()), END_MS).catch(() => {});
+    const open = async () =>
+    {
+        const opened = await page.evaluateHandle(expression);
+        /* The page may answer after the run has given up on it. */
+        if (over)
+            return stop(opened);
+        watch = opened;
+    };
     const hear = async () =>
     {
         while (!over)
@@ -368,10 +399,10 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
                     t.cancelled = true;
                 else if (what !== 'click' || !landed(t))
                     t[what] = seen;
-                /* A page can have a clock of its own; then the lift was at the
-                   earliest as it was sent. */
-                if (what === 'up' && seen.wall > t.upAt && seen.wall <= Date.now() + 1)
-                    t.liftAt = seen.wall - 1;
+                /* A page can have a clock of its own; then the click was at
+                   the earliest as the lift was sent. */
+                if (what === 'click' && t.click === seen && seen.wall > t.upAt && seen.wall <= Date.now() + 1)
+                    t.clickAt = seen.wall;
             }
     };
     const listen = async () =>
@@ -463,7 +494,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         await within(looked()).catch(() => {});
 
         const t = { n, aim: null, target: null, id: null, answer: null, point: null, scrolled: false, pressMs,
-                    downAt: null, upAt: null, liftAt: null, look: null, down: null, up: null, click: null,
+                    downAt: null, upAt: null, clickAt: null, look: null, down: null, up: null, click: null,
                     cancelled: false, left: false, stuck: false, shownAt: null, held: null, heldAt: null, beside: new Set(), keyed, past: false };
         let seen;
         try { seen = await within(again(() => look(n))); }
@@ -504,7 +535,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
             /* It may fail before it's waited for. */
             down.catch(() => {});
             await sleep(pressMs);
-            t.upAt = t.liftAt = Date.now();
+            t.upAt = t.clickAt = Date.now();
             await within(Promise.all([down, touch('touchEnd', [])]));
         }
         catch (e)
@@ -522,11 +553,17 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         {
             if (!await page.evaluate(() => navigator.maxTouchPoints))
                 throw new TypeError('taps: the page has no touch: give its context hasTouch: true');
+            if (over)
+                return;
             chrome = await page.context().newCDPSession(page);
+            if (over)
+                return chrome.detach();
+            chrome.on('Network.requestWillBeSent', leaves);
             await chrome.send('Network.enable');
             if (delay)
                 await chrome.send('Network.emulateNetworkConditions', { offline: false, latency: delay, downloadThroughput: -1, uploadThroughput: -1 });
-            await open();
+            if (!over)
+                await open();
         })()).catch((e) => { throw e === STUCK ? new Error(`taps: the page didn't answer in ${limit} ms`) : e; });
         for (const [name, f] of Object.entries(heard))
             page.on(name, f);
@@ -545,7 +582,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         if (!failed && !all.at(-1)?.stuck)
             await within(watch.evaluate(() => 0), END_MS).catch((e) => { if (e === STUCK) stuck(all.at(-1)); });
         over = true;
-        await within(watch.evaluate((w) => w.stop()), END_MS).catch(() => {});
+        await stop(watch);
         await within(going, END_MS).catch(() => {});
         if (failed)
             throw failed;
@@ -557,7 +594,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         for (const [name, f] of Object.entries(heard))
             page.off(name, f);
         if (watch)
-            await within(watch.evaluate((w) => w.stop()), END_MS).catch(() => {});
+            await stop(watch);
         if (chrome)
             await within(chrome.detach(), END_MS).catch(() => {});
     }

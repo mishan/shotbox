@@ -120,7 +120,7 @@ export const observe = (keyOf) =>
         const seen = on ? now : inner ?? over.find((e) => e.matches(NOTABLE) && !(now && holds(e, now))) ?? under;
 
         return {
-            under: seen && thing(seen, keyOf ? over.map(ownKey).find((k) => k !== null) ?? null : null),
+            under: seen && thing(seen, keyOf ? ownKey(seen) : null),
             hit: !on ? 'other' : target === 'kept' ? 'target' : sure ? 'replacement' : 'lookalike',
             target,
             covered: !on && here && !around,
@@ -139,22 +139,39 @@ export const observe = (keyOf) =>
     const visible = ({ selector, text = '' }) => [...roots].flatMap((root) => [...root.querySelectorAll(selector)].filter((e) =>
         e.getClientRects().length && e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
         && (!text || e.textContent.replace(/\s+/g, ' ').includes(text))));
-    const showing = (answer) => !answer ? null : answer.gone
-        ? visible({ selector: answer.still }).length > 0 && !visible({ selector: answer.gone }).length : visible(answer).length > 0;
+    /* What was last seen of what's to go, with all it was in then. */
+    const were = new Map();
+    const showing = (answer) =>
+    {
+        if (!answer?.gone)
+            return answer ? visible(answer).length > 0 : null;
+        const left = visible({ selector: answer.gone });
+        if (left.length)
+            were.set(answer.gone, new Map(left.map((e) => [e, chain(e)])));
+        return visible({ selector: answer.still }).length > 0 && !left.length;
+    };
     /* Which of the answers show, and the others each shows by one element, or
-       by one in another, as a message's words are in it. */
+       by one in another, as a message's words are in it, or a row in what a
+       tap takes away. */
     const answers = (list) =>
     {
-        const by = new Map(), wits = list.map(() => new Set());
-        list.forEach((a, i) => { for (const e of a.gone ? [] : visible(a)) by.set(e, [...by.get(e) ?? [], i]); });
+        const shows = list.map(showing), by = new Map(), chains = new Map(), wits = list.map(() => new Set());
+        list.forEach((a, i) =>
+        {
+            for (const [e, over] of a.gone ? were.get(a.gone) ?? [] : visible(a).map((v) => [v, chain(v)]))
+            {
+                by.set(e, [...by.get(e) ?? [], i]);
+                chains.set(e, over);
+            }
+        });
         for (const [e, mine] of by)
-            for (const j of chain(e).flatMap((a) => by.get(a) ?? []))
+            for (const j of chains.get(e).flatMap((a) => by.get(a) ?? []))
                 for (const i of mine)
                 {
                     wits[i].add(j);
                     wits[j].add(i);
                 }
-        return list.map((a, i) => ({ shows: showing(a), beside: [...wits[i]] }));
+        return list.map((_, i) => ({ shows: shows[i], beside: [...wits[i]] }));
     };
 
     /* ---- what's told, and when ---- */
