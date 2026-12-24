@@ -10,6 +10,7 @@ import re
 import socket
 import struct
 import subprocess
+import time
 
 # Keysyms for the names a chord can use. Printable ASCII is its own keysym.
 KEYSYMS = {
@@ -66,6 +67,11 @@ def _cookie(display, xauthority):
         if len(parts) == 3 and parts[1] == "MIT-MAGIC-COOKIE-1":
             return bytes.fromhex(parts[2])
     return b""
+
+
+# Over a frame at 60 Hz: GTK 4 takes a frame's motion as one, and a drag and
+# drop needs some to begin and some over where it's dropped.
+DRAG_STEP = 0.03
 
 
 def connect(n):
@@ -312,15 +318,17 @@ class Display:
 
     def drag(self, x1, y1, x2, y2, button=1, steps=10):
         """Press at one point, move to another in steps, release there: a
-        divider, a slider, a drag and drop. Each step is synced, so the
-        toolkit sees the motion rather than a jump."""
-        self.move(x1, y1)
-        self._fake(BUTTON_PRESS, button)
-        self.sync()
-        for i in range(1, steps + 1):
-            self.move(x1 + (x2 - x1) * i // steps, y1 + (y2 - y1) * i // steps)
-        self._fake(BUTTON_RELEASE, button)
-        self.sync()
+        divider, a slider, a drag and drop. Each step has DRAG_STEP to
+        itself. Interrupted, it lets go where it is."""
+        x, y = x1, y1
+        self.button(x, y, button, "down")
+        try:
+            for i in range(1, steps + 1):
+                x, y = x1 + (x2 - x1) * i // steps, y1 + (y2 - y1) * i // steps
+                self.move(x, y)
+                time.sleep(DRAG_STEP)
+        finally:
+            self.button(x, y, button, "up")
 
     def focus(self, wid):
         """Raise window `wid` and give it the keyboard (until the pointer's
