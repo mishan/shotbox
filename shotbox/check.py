@@ -43,7 +43,8 @@ def known(path):
     return out
 
 
-def check(screen, window, skip=(), knowns=(), edges=None, key="Tab", most=50, timeout=10):
+def check(screen, window, skip=(), knowns=(), edges=None, key="Tab", most=100, timeout=10,
+          more="--max"):
     """What Screen.check() returns. Each check is a process of its own, so
     one that hangs or fails leaves what the others found."""
     if set(skip) >= set(CHECKS):
@@ -99,7 +100,7 @@ def check(screen, window, skip=(), knowns=(), edges=None, key="Tab", most=50, ti
         for n in filter(unseen, stops.values()):
             found("focus", n, f"focus not shown: {n.changed} pixels changed, {n.needed} needed")
         said = walk_end(key, most, [Node(n) for n in walk["focus"]], end, walk["unreached"],
-                        began=walk["began"] and Node(walk["began"]))
+                        began=walk["began"] and Node(walk["began"]), more=more)
         blind = sum(n.get("changed") is None for n in stops.values())
         counts["not measured"] += blind
         counts["not reached"] = len(walk["unreached"])
@@ -142,7 +143,7 @@ def lines(got, out=sys.stdout):
     for c, why in unchecked.items():
         yield f"{c:<9} not checked: {why}"
     for n in problems:
-        where = "" if "path" not in n else (n.line() if n["check"] == "focus" else n.path) + ": "
+        where = n.line(bounds=True) + ": " if "path" in n else ""
         yield f"{n['check']:<9} {color.paint(out, where, 'dim') if where else ''}{n.problem}{placed(n)}"
     rest = [f"{n} {what}" for what, n in [*got["counts"].items(), ("known", len(got["known"]))] if n]
     rest += [f"{len(got['unused'])} in --known matched nothing"] if got["unused"] else []
