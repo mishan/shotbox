@@ -20,7 +20,8 @@ export interface Mask
     that scrolls. Listed on the page. */
 export interface Accept
 {
-    /** Words of the doubt as `text` has it, such as an address or an element. */
+    /** One whole doubt as `text` has it, `still waiting for /listen`, which
+        then isn't waited for; or a RegExp tried on that line. */
     doubt: string | RegExp;
     reason: string;
 }

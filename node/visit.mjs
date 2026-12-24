@@ -77,9 +77,10 @@ export const tabs = (textSizes, ready = async () => {}) =>
 export const why = (e) => stripVTControlCharacters(e.message).split('\n')[0];
 
 /* The page of a view, loaded, still and, if it's to be, opened. Throws if it
-   isn't the page asked for, and gives what throws if it's no longer that. What
-   takes a while to send for another is waited for by `quiet'. */
-export const load = async ({ page, chrome }, p, view, height, quiet = async () => {}) =>
+   isn't the page asked for, and gives what throws if it's no longer that. With
+   `quiet', which waits for the network, a picture that never comes doesn't
+   keep the rest from being looked at. */
+export const load = async ({ page, chrome }, p, view, height, quiet = null) =>
 {
     const { width, theme, textSize } = view;
 
@@ -90,14 +91,14 @@ export const load = async ({ page, chrome }, p, view, height, quiet = async () =
 
     /* From elsewhere, or an address with a # in it wouldn't load again. */
     await page.goto('about:blank');
-    const answer = await page.goto(p.url);
+    const answer = await page.goto(p.url, { waitUntil: quiet ? 'domcontentloaded' : 'load' });
     let first = answer?.request();
     while (first?.redirectedFrom())
         first = first.redirectedFrom();
     if (answer && !answer.ok())
         throw new Error(`answered ${answer.status()}`);
     await settle(page);
-    await quiet();
+    await quiet?.();
     /* A sign-in page has none of the faults of the page asked for. */
     const asked = new URL(first?.url() ?? page.url()), hash = /#.*/.exec(p.url)?.[0];
     const arrived = () =>

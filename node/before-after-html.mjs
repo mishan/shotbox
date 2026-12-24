@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const SIDES = ['Before', 'After'];
+const DOUBTS = 6;
 const at = (v) => `${v.width} px, ${v.theme}, ${v.textSize}% text`;
 const some = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const much = (v) => v.share < 0.01 ? 'under 1% of a screen' : `${Math.round(100 * v.share)}% of a screen`;
@@ -233,7 +234,9 @@ export const reportHtml = ({ title, versions, date, changed, same, missing, doub
 {
     const cards = group(changed, (v) => v.page), views = [...changed, ...same, ...missing];
     const link = (v, s) => `<a href="${v.pictures[s]}">${esc(at(v))}</a>`;
-    const doubts = (v) => v.doubts.map(({ side, doubt }) => `${side === null ? '' : `${SIDES[side].toLowerCase()}, `}${doubt}`);
+    /* A list of thirty rows that scroll says no more than of a few. */
+    const doubts = (v) => [...v.doubts.slice(0, DOUBTS).map(({ side, doubt }) => `${side === null ? '' : `${SIDES[side].toLowerCase()}, `}${doubt}`),
+        ...v.doubts.length > DOUBTS ? [`and ${v.doubts.length - DOUBTS} more, which the run's own text has`] : []];
     /* A view by its one picture, or by both. */
     const pair = (v) => v.pictures[0] === v.pictures[1] ? link(v, 1)
         : `${esc(at(v))} (${v.pictures.map((p, s) => p && `<a href="${p}">${SIDES[s].toLowerCase()}</a>`).filter(Boolean).join(', ')})`;

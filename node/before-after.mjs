@@ -29,7 +29,7 @@ const AT_ONCE = 4;
 const read = async (dir) =>
 {
     const { settings, accept, views } = JSON.parse(await fs.readFile(path.join(dir, 'views.json'), 'utf8'));
-    return { settings, accept, views: new Map(views.map((v) => [nameOf(v), { ...v, dir }])) };
+    return { settings: { ...settings, accept }, views: new Map(views.map((v) => [nameOf(v), { ...v, dir }])) };
 };
 
 export async function beforeAfter (browser, before, after, {
@@ -45,9 +45,10 @@ export async function beforeAfter (browser, before, after, {
     if (to === was || to === is)
         throw new TypeError(`beforeAfter: ${out} is one of the runs it compares`);
     const start = Date.now(), runs = [await read(before), await read(after)];
-    for (const [what, value] of Object.entries(runs[0].settings))
-        if (!isDeepStrictEqual(value, runs[1].settings[what]))
-            throw new Error(`beforeAfter: the runs differ in ${what}: ${value}, ${runs[1].settings[what]}`);
+    const [a, b] = runs.map((r) => r.settings);
+    for (const what of Object.keys({ ...a, ...b }))
+        if (!isDeepStrictEqual(a[what], b[what]))
+            throw new Error(`beforeAfter: the runs differ in ${what}: ${JSON.stringify(a[what])}, ${JSON.stringify(b[what])}`);
     const names = [...new Set([...runs[1].views.keys(), ...runs[0].views.keys()])];
     if (!names.length)
         throw new Error('beforeAfter: no views in either run');
@@ -134,7 +135,7 @@ export async function beforeAfter (browser, before, after, {
 
     await fs.writeFile(path.join(out, 'index.html'),
         reportHtml({ title, versions, date, changed, same, missing, doubted, bytes, pages: pages(views), time: runs[0].settings.time,
-            accepted: [...new Map(runs.flatMap((r) => r.accept).map((a) => [a.doubt, a])).values()].map((a) =>
+            accepted: a.accept.map((a) =>
                 ({ ...a, views: names.filter((name) => runs.some((r) => r.views.get(name)?.accepted.includes(a.doubt))).length })) }));
 
     const text = [

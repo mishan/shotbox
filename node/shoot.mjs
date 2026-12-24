@@ -29,6 +29,10 @@ const TALLEST = 16000;
 const TRIES = 5, TRY_MS = 200;
 /* Enough for what a scroll or a timer asks for to be asked. */
 const ASKED_MS = 100;
+/* A stopped clock's timers go off once as it's put on. For what they set in
+   their turn, or once a call they made is answered, it goes the last of the
+   way in steps: always as many, so that it says the same in each run. */
+const STEPS = 6, STEP_MS = 500;
 /* From when a page's clock starts to when its picture is taken: longer than
    a page takes to load, or its clock would be past it. */
 const LOAD_MS = 60000;
@@ -67,18 +71,23 @@ const wake = (frame, scroll) => frame.evaluate(async (scroll) =>
     }
 }, scroll);
 
-/* The frames that show, but for those under a mask. */
+/* The frames that show, but for those under a mask, which is measured from the
+   top of the page and not of the window. */
 const framesIn = async (page, masks) =>
 {
-    const shown = [];
+    const shown = [], [left, top] = await page.evaluate(() => [scrollX, scrollY]);
     for (const f of page.frames().slice(1))
     {
         const r = await (await f.frameElement()).boundingBox();
-        if (r?.width && r.height && !masks.some((m) => m.x <= r.x && m.y <= r.y && m.x + m.width >= r.x + r.width && m.y + m.height >= r.y + r.height))
+        if (r?.width && r.height && !masks.some((m) => m.x <= r.x + left && m.y <= r.y + top && m.x + m.width >= r.x + left + r.width && m.y + m.height >= r.y + top + r.height))
             shown.push(f);
     }
     return shown;
 };
+
+/* A frame still waiting for its page answers nothing, ever. */
+const FRAME_MS = 1000;
+const inFrame = (answer) => Promise.race([answer, new Promise((ok) => setTimeout(ok, FRAME_MS, null))]);
 
 /* A letter's ink reaches a little past its box. */
 const ROUND = 2;
@@ -166,23 +175,30 @@ export async function shoot (context, pages, {
             await of.clock.resume();
         }
         const arrived = await load(tab, p, view, height, () => net.quiet());
-        for (const f of page.frames())
-            await wake(f, !p.open && f === page.mainFrame());
+        await wake(page, !p.open);
+        for (const f of page.frames().slice(1))
+            await inFrame(wake(f, false));
         await net.quiet(ASKED_MS);
         if (until !== null)
         {
-            await of.clock.pauseAt(until);
+            await of.clock.pauseAt(until - STEPS * STEP_MS);
             await net.quiet(ASKED_MS);
+            for (let n = 0; n < STEPS; n++)
+            {
+                net.asked();
+                await of.clock.runFor(STEP_MS);
+                await net.quiet(ASKED_MS / 2);
+            }
         }
 
         const masks = [...mask, ...p.mask ?? []];
-        net.mark();
+        net.mark(until === null ? [] : net.asked());
         const png = await picture(of, page, view, masks, doubts);
         for (const { selector, reason } of masks)
             view.masks.push({ selector, reason, boxes: await boxes(page, selector) });
         const hidden = view.masks.flatMap((m) => m.boxes), seen = await page.evaluate(inspect, { masks: hidden, inner: false });
         for (const f of await framesIn(page, hidden))
-            seen.push(...await f.evaluate(inspect, { masks: [], inner: true }));
+            seen.push(...await inFrame(f.evaluate(inspect, { masks: [], inner: true })) ?? [['nothing is known of', 'a frame']]);
         /* Last, or a page that left meanwhile would be taken for this one. */
         arrived();
         const { lines, used } = sum([...doubts, ...net.doubts(seen)], accept);

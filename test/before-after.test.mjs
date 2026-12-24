@@ -241,13 +241,16 @@ test('before-after: two runs of one build have no changes, however slow its serv
     assert.deepEqual([...new Set(loose.doubted.map((v) => v.page))], ['clock']);
 });
 
-/* Each thing that can't be known, on a page that looks the same in both runs: what's before, what's after if it's another,
-   the page's own options, and how it's told. */
+/* Each thing that can't be known, on a page that looks the same in both runs:
+   what's before, what's after if it's another, the page's own options, and how
+   it's told. */
 const shell = '<body style="margin:0;height:100vh;overflow:hidden"><main id="list" style="height:100%;overflow-y:auto">';
 const who = (style, more = '') => `<b class="who" style="position:absolute;top:50px;left:9px;width:60px;height:20px;${style}">Ann</b>${more}`;
 const DOUBTS = {
     'a stream': ['<script>fetch("/never")</script>', null, {}, /^a stream: still waiting for \/never/],
     'one call after another': ['<script>setInterval(() => fetch("/fine"), 150)</script>', null, {}, /still waiting for \/fine/],
+    'a call every so often': ['<script>setInterval(() => fetch("/fine"), 700)</script>', null, {}, /still waiting for \/fine/],
+    'a frame with no page yet': ['<iframe src="/never"></iframe>', null, {}, /nothing is known of a frame/],
     'a picture asked for as it\'s opened': ['<p>Here</p>', null, { open: (page) => page.evaluate(() => { document.body.append(Object.assign(new Image(), { src: '/never' })); }) }, /still waiting for \/never/],
     'a picture not there': ['<img src="/none.png" alt="">', null, {}, /failed: \/none\.png \(404\)/],
     'a picture that\'s none': ['<img src="data:image/png;base64,AAAA" alt="None">', null, {}, /failed: data:image\/png;base64,AAAA \(no picture\)/],
@@ -266,7 +269,7 @@ const DOUBTS = {
     'a mask that moved': [who('left:9px'), who('left:15px'), {}, /masked on one side only: 70 x 24 px at 7,48/],
     'a mask that moved down': [who(''), who('top:300px'), {}, /masked on one side only: 64 x 274 px at 7,48/],
     'a mask that grew': [who(''), who('width:90px'), {}, /masked on one side only: 30 x 24 px at 71,48/],
-    'a mask that\'s gone': [who(''), '<p>Here</p>'.replace('Here', ''), {}, /masked on one side only: 64 x 24 px at 7,48/],
+    'a mask that\'s gone': [who(''), '<p></p>', {}, /masked on one side only: 64 x 24 px at 7,48/],
     'where it was opened to': ['<p>Here</p><script>const to = "/one"</script>', '<p>Here</p><script>const to = "/two"</script>', { open: (page) => page.evaluate('history.pushState(0, "", to)') }, /it ended at \/one before, and at \/two after/],
 };
 
@@ -282,7 +285,7 @@ test('before-after: whatever can\'t be known of a page is told, and isn\'t calle
     assert.match(result.text, new RegExp(`; ${names.length - 1} can't be vouched for`));
     await opened(result, {}, async (page) =>
     {
-        assert.match(await page.locator('header').innerText(), new RegExp(`Nothing changed in 1 view of 1 page, ${names.length - 1} pages can't be vouched for`));
+        assert.match(await page.locator('header').innerText(), new RegExp(`${result.changed.length ? `1 of ${names.length} pages changed` : 'Nothing changed in 1 view of 1 page'}, ${names.length - 1} pages can't be vouched for`));
         await page.getByText(/^\d+ pages can't be vouched for$/).last().click();
         const told = Object.fromEntries(await page.locator('.bad li').evaluateAll((all) => all.map((e) => [e.querySelector('b').textContent, e.textContent])));
         for (const [name, [, , , how]] of Object.entries(DOUBTS))
@@ -293,9 +296,59 @@ test('before-after: whatever can\'t be known of a page is told, and isn\'t calle
     });
 });
 
+/* Pages that aren't the same in both runs once they're finished, and look it
+   until then: the page by its run, its options, and the doubt that says so, or
+   none where it's to be waited for and told as a change. */
+const write = (side) => `document.querySelector('p').textContent = 'Here in ${side}'`;
+const UNFINISHED = {
+    'told by what comes after a refusal': [(side) => `<p>Loading</p><script>fetch('/api/me').then(() => { ${write(side)}; })</script>`, {}, null],
+    'busy in a box that scrolls': [() => '<div class="feed" aria-busy="true" style="height:50px;overflow:auto"><p style="height:90px">Loading</p></div>', {}, 'it says it is still loading div.feed'],
+    'in a box named much as another': [() => ['feed', 'feeds-old'].map((name) => `<div class="${name}" style="height:50px;overflow:auto"><p style="height:90px">One</p></div>`).join(''), {}, 'only what shows was compared of div.feeds-old'],
+    'a timer after a timer\'s call': [(side) => `<p>Loading</p><script>setTimeout(() => fetch('/fine').then(() => setTimeout(() => { ${write(side)}; }, 50)), 2000)</script>`, {}, null],
+    'a timer after a timer': [(side) => `<p>Loading</p><script>setTimeout(() => setTimeout(() => { ${write(side)}; }, 900), 2000)</script>`, {}, null],
+    'calls and timers in turn': [(side) => `<p>Loading</p><script>const turn = (n) => fetch('/fine').then(() => setTimeout(() => { if (n) turn(n - 1); else { ${write(side)}; } }, 300)); setTimeout(turn, 2000, 3)</script>`, {}, null],
+    'a frame level with a mask': [(side) => `<div class="ad" style="width:340px;height:300px">Ad</div><div style="height:700px"></div><iframe style="display:block;height:100px" srcdoc="${words(20).replace('of 150', `of ${side}`)}"></iframe><div style="height:2000px"></div>`,
+        { open: (page) => page.evaluate(() => scrollTo(0, 950)), mask: [{ selector: '.ad', reason: 'an ad' }] }, 'only what shows was compared of a frame'],
+    'a frame beside a mask': [(side) => `<div class="ad" style="width:340px;height:300px">Ad</div><iframe style="position:absolute;left:1020px;top:50px;width:200px;height:100px" srcdoc="${words(20).replace('of 150', `of ${side}`)}"></iframe><div style="width:3000px;height:10px"></div>`,
+        { open: (page) => page.evaluate(() => scrollTo(980, 0)), mask: [{ selector: '.ad', reason: 'an ad' }] }, 'only what shows was compared of a frame'],
+    'a picture that never comes': ['<p>Here</p><img src="/never" alt="">', {}, 'still waiting for /never'],
+    'a frame that never comes': ['<p>Here</p><iframe src="/never"></iframe>', {}, 'still waiting for /never'],
+};
+
+test('before-after: a page that isn\'t finished is never the same, whatever else about it is taken', { skip: why }, async () =>
+{
+    const table = [...Object.entries(UNFINISHED), ...Object.entries(DOUBTS).map(([name, [was, is, more, how]]) => [name, [(side) => side === 'two' ? is ?? was : was, more, how]])];
+    const pages = { fine: words(1), never: () => new Promise(() => {}), cut: 'cut', 'api/me': async () => { await new Promise((ok) => setTimeout(ok, 3000)); return { status: 401, body: '' }; } };
+    const mask = [{ selector: '.who', reason: 'who is on' }], wrong = [];
+    const go = async ([name, [page, more, about]], accept) =>
+    {
+        const [a, b] = await Promise.all(['one', 'two'].map((side) => run({ ...pages, [name]: typeof page === 'string' ? page : page(side) }, { mask, accept }, [name], { [name]: more })));
+        const result = await join(a, b), lines = [...new Set([...a.views, ...b.views].flatMap((v) => v.doubts))];
+        const mine = (line) => about && (typeof about === 'string' ? line === about : about.test(`${name}: ${line}`));
+        const told = !about ? result.changed.length : result.doubted.some((v) => v.doubts.some(({ doubt }) => mine(doubt)));
+        if (result.same.length || result.missing.length || !told)
+            wrong.push(`${name}, with ${accept.map((d) => d.doubt)}: ${result.text}`);
+        return { others: lines.filter((line) => !mine(line)), own: lines.filter(mine) };
+    };
+    const todo = table.values();
+    await Promise.all(Array.from({ length: 5 }, async () =>
+    {
+        for (const row of todo)
+        {
+            const { others, own } = await go(row, []);
+            /* A part of the line of its own doubt isn't that line. */
+            const parts = [...own, ...others].flatMap((line) => [line.slice(0, -1), line.slice(1), line.split(' ').at(-1), line.split(' ').at(-2)]).filter((part) => part && !own.includes(part));
+            /* Nor is one that would take its failing leave not to wait. */
+            const calls = row[1][2] ? [] : [/fine/, /api.me/];
+            await go(row, [...others, ...parts, ...calls].map((doubt) => ({ doubt, reason: 'not that' })));
+        }
+    }));
+    assert.deepEqual(wrong, []);
+});
+
 test('before-after: a doubt the caller takes is listed with why, and nothing waits for it', { skip: why }, async () =>
 {
-    const accept = [{ doubt: '/never', reason: 'news <as> it comes' }, { doubt: /compared of main#list\b/g, reason: 'the list has pages of its own' }, { doubt: 'nav', reason: 'no longer' }];
+    const accept = [{ doubt: 'still waiting for /never', reason: 'news <as> it comes' }, { doubt: /compared of main#list\b/g, reason: 'the list has pages of its own' }, { doubt: 'nav', reason: 'no longer' }];
     const site = { a: `<script>fetch("/never")</script>${shell}${words(60)}</main>`, b: '<script>fetch("/never"); undefined.name</script>', never: () => new Promise(() => {}) };
     const first = await run(site, { accept }, ['a', 'b']), result = await join(first, await run(site, { accept }, ['a', 'b']));
 
@@ -526,8 +579,18 @@ test('before-after: refuses what can\'t work, and keeps no half of a run', { ski
     assert.ok(await fs.stat(path.join(a.out, a.views[0].file)));
 
     await assert.rejects(join(a, a), /is both runs/);
-    for (const [what, options] of [['time', { time: '2026-01-02T12:00:00Z' }], ['height', { height: 800 }]])
+    for (const [what, options] of [['accept', { accept: [{ doubt: 'a', reason: 'b' }] }], ['time', { time: '2026-01-02T12:00:00Z' }], ['height', { height: 800 }]])
         await assert.rejects(join(a, await run({ a: words(1) }, options)), new RegExp(`the runs differ in ${what}: `));
+
+    /* What one run doesn't say of itself isn't known to be the other's. */
+    const said = JSON.parse(await fs.readFile(path.join(a.out, 'views.json'), 'utf8')), odd = path.join(dir, 'odd');
+    for (const browser of [null, undefined])
+    {
+        await fs.mkdir(odd, { recursive: true });
+        await fs.writeFile(path.join(odd, 'views.json'), JSON.stringify({ ...said, settings: { ...said.settings, browser } }));
+        for (const pair of [[a, { out: odd }], [{ out: odd }, a]])
+            await assert.rejects(join(...pair), /the runs differ in browser: /);
+    }
 
     /* As a run that's killed would leave it. */
     let half;

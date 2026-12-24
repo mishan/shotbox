@@ -15,26 +15,26 @@
    long a view is waited for in all. */
 const QUIET_MS = 500;
 const MOST_MS = 5000;
-const SHOWN = 3;
 
-/* Whether the caller takes a doubt, and by which of `accept'. */
-export const taken = (accept, line) => accept.find(({ doubt }) => typeof doubt === 'string' ? line.includes(doubt)
-    : new RegExp(doubt).test(line));
+/* Which of `accept' takes a doubt: a string is the whole of one, or it would
+   take others that happen to have it in them. */
+const taken = (accept, line) => accept.find(({ doubt }) => typeof doubt === 'string' ? line === doubt : new RegExp(doubt).test(line));
 const WAITING = 'still waiting for';
 
 /* What a page asked for, by the address it's told by: without its query, which
-   may be anybody's, and without the page's own host. A stream in `accept'
-   isn't waited for. */
+   may be anybody's, and without the page's own host. One isn't waited for only
+   where `accept' has the whole line saying it's waited for: what takes its
+   failing, or a RegExp, says nothing of not waiting. */
 export const network = (page, accept) =>
 {
     const out = new Map(), failed = new Map(), errors = new Set();
-    let during = null, last = 0, left = MOST_MS;
+    let during = null, last = 0, left = MOST_MS, asked = new Set();
     const name = (url) =>
     {
         const at = URL.canParse(url) ? new URL(url) : null, here = URL.canParse(page.url()) ? new URL(page.url()) : null;
-        return !at || at.protocol === 'data:' ? `${url.slice(0, 40)}` : `${at.host === here?.host ? '' : at.origin}${at.pathname}`;
+        return !at || at.protocol === 'data:' ? url.slice(0, 40) : `${at.host === here?.host ? '' : at.origin}${at.pathname}`;
     };
-    const known = (what) => taken(accept, `${WAITING} ${what}`);
+    const known = (what) => accept.some(({ doubt }) => doubt === `${WAITING} ${what}`);
     const stir = (what) =>
     {
         if (!known(what))
@@ -53,6 +53,7 @@ export const network = (page, accept) =>
             return;
         stir(name(r.url()));
         out.set(r, name(r.url()));
+        asked.add(name(r.url()));
         during?.add(name(r.url()));
     });
     page.on('response', (r) =>
@@ -99,9 +100,17 @@ export const network = (page, accept) =>
                 await new Promise((ok) => setTimeout(ok, 25));
             left -= Date.now() - start;
         },
-        /* What's out from here on, however briefly: a picture taken in the
-           meantime may be from before it came. */
-        mark () { during = new Set(out.values()); },
+        /* What's been asked for since the last call. */
+        asked ()
+        {
+            const all = asked;
+            asked = new Set();
+            return all;
+        },
+        /* What's out from here on, however briefly, and what's `still' being
+           asked for: a picture taken in the meantime may be from before it
+           came. */
+        mark (still) { during = new Set([...still, ...out.values()]); },
     };
 };
 
@@ -124,7 +133,7 @@ export const inspect = async ({ masks, inner }) =>
 
     /* A page is drawn whole, a frame as big as it is. */
     const top = document.documentElement, PART = 'only what shows was compared of';
-    all.splice(all.indexOf(top), 1);
+    all.shift();
     if (inner && (top.scrollHeight > innerHeight + 1 || top.scrollWidth > innerWidth + 1))
         found.push([PART, 'a frame']);
 
@@ -152,20 +161,18 @@ export const inspect = async ({ masks, inner }) =>
     return found;
 };
 
-/* A view's doubts, each kind a line, less those the caller takes, and which of
-   `accept' took them. */
+/* A view's doubts, a line each so that one can be taken by its line, less those
+   the caller takes, and which of `accept' took them. */
 export const sum = (doubts, accept) =>
 {
-    const kinds = new Map(), used = new Set();
-    for (const [kind, what] of doubts)
+    const lines = new Set(), used = new Set();
+    for (const doubt of doubts)
     {
-        const by = taken(accept, `${kind} ${what}`);
+        const line = doubt.join(' '), by = taken(accept, line);
         if (by)
             used.add(by);
         else
-            kinds.set(kind, (kinds.get(kind) ?? new Set()).add(what));
+            lines.add(line);
     }
-    const lines = [...kinds].map(([kind, set]) =>
-        `${kind} ${[...set].slice(0, SHOWN).join(', ')}${set.size > SHOWN ? ` and ${set.size - SHOWN} more` : ''}`);
-    return { lines, used };
+    return { lines: [...lines], used };
 };

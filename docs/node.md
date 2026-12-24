@@ -262,25 +262,37 @@ These are doubts:
 - something masked on one side only, as when it moved, grew or is gone; a
   mask only one run had; a page that `open` took to another path in each.
 
-A doubt that doesn't matter can be taken: `accept: [{ doubt: '/listen',
-reason: 'news as it comes' }]`, by words of the doubt as `text` has it or a
-RegExp, listed on the page with its reason. A stream or a long poll taken so
-isn't waited for either; one that isn't costs 5 s a view.
+A doubt that doesn't matter can be taken, with a reason that's listed on the
+page: `accept: [{ doubt: 'still waiting for /listen', reason: 'news as it
+comes' }]`. A string is the whole of one doubt, just as a line of `shoot`'s
+`text` has it after the view, and never a part of one. A RegExp is tried on
+that whole line, its kind too (`failed: /api/me (401)`), so one with an
+address alone takes whatever is said of it. A stream or a long poll whose
+`still waiting for` line is taken as a string isn't waited for; anything else
+is, for up to 5 s a view. A picture taken so may be what the page waits for to
+be loaded.
 
-It can't tell what a box cuts off with no way to scroll to it, a page that
-shows the wrong thing at the right address, a socket's news still to come, or
-two runs against one build by mistake. Runs with another `time`, `height` or
-browser, or the same folder twice, are refused.
+It can't tell:
+
+- what a box cuts off with no way to scroll to it;
+- a page that shows the wrong thing at the right address, or an `open` that
+  takes both runs to the same wrong one;
+- a request that was aborted, as by the page's own `AbortSignal.timeout`;
+- a socket's news still to come, or a timer set for later than `time`;
+- two runs against one build by mistake.
+
+Runs with another `time`, `height`, `accept` or browser, or the same folder
+twice, are refused.
 
 **What moves by itself.** The page's clock starts a minute before `time` (noon
-on January 1, 2026) as it loads, and is put to `time` and stopped for the
-picture; `null` leaves it alone. So a clock says the same in each run, and a
-message that goes away by itself is gone, but a time written as the page
-loads, or what `setInterval` counts, can differ by as long as the server took.
-`Math.random` is seeded, animations (CSS and SVG) are held, videos are at
-their start and reduced motion is asked for. Lazy pictures are loaded, and the
-page is scrolled to its end and back, but not after `open`. The clock is the
-context's, so give `shoot` a context of its own.
+on January 1, 2026) as it loads, and is put on to `time`, its timers going
+off, and stopped for the picture; `null` leaves it alone. So a clock says the
+same in each run, and a message that goes away by itself is gone, but a time
+written as the page loads, or what `setInterval` counts, can differ by as long
+as the server took. `Math.random` is seeded, animations (CSS and SVG) are
+held, videos are at their start and reduced motion is asked for. Lazy pictures
+are loaded, and the page is scrolled to its end and back, but not after
+`open`. The clock is the context's, so give `shoot` a context of its own.
 
 What the server makes up, what counts as it loads and an animated GIF are for
 `mask`, for all pages or one, with a `reason`. It's gray in the pictures, isn't
