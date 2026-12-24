@@ -5,7 +5,7 @@ pieces several projects had copied between them:
 
 ```js
 import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
-         dress, film, frames, steady, accessible, mutated, sweep } from 'shotbox';
+         dress, film, frames, steady, accessible, mutated, sweep, checkFlow } from 'shotbox';
 ```
 
 - `serve(dir, port = 0)`: a static server on localhost that serves ES
@@ -21,6 +21,8 @@ import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
   page as it stands: [Layout](#layout).
 - `sweep(context, pages, options)`: that for every page at every width, theme
   and text size, against the last release's list: [Sweep](#sweep).
+- `checkFlow(flow, { shots, draft })`: a feature's screens and the ways
+  between them, checked against their pictures: [Flows](#flows).
 - `launch(cmd, args)`: a program in its own process group, with `kill()`
   that reaches its children and `why()` that says how it ended and what it
   printed. `until(test, ms)` polls.
@@ -209,3 +211,26 @@ no bigger than 480 by 320. `notes` are `layout`'s, and never fail anything.
 repository, since npm installs from the top of a git repository and
 nowhere else, so `"shotbox": "github:mishan/shotbox"` in `devDependencies`
 works too, or `"file:../shotbox"` for a checkout beside yours.
+
+## Flows
+
+A flow file names a feature's screens, what leads from each to the next,
+and where people come in. `shotbox-flows` checks it against folders of
+pictures, so it can't drift from them unnoticed:
+
+```
+shotbox-flows signup.yaml --shots shots --shots mockup=design/signup --check
+```
+
+It prints a count and then a finding a line, `file:line:column: code:
+message`, and exits 0, 1 on any error, or 2 where it couldn't check. With
+`--draft`, screens still without their pictures are warnings. `checkFlow`
+(also `shotbox/flows`) is the same in Node, and needs no browser. It only
+checks: it doesn't make a page. It reads YAML with the `yaml` package, so a
+checkout used as `"file:../shotbox"` needs `npm ci` of its own for it.
+
+The format, every check and how pictures are found by name are in the
+design, [flows-design.md](flows-design.md), sections 4, 6 and 8. A
+`--shots` folder either has a `views.json`, a list of each view's page,
+width, theme, text size and file, or is a hand-made one with pictures named
+`<screen>-<width>-<light|dark>[-text<percent>].png` (or `.webp`, `.jpg`).

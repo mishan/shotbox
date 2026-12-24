@@ -9,6 +9,7 @@ export { checks } from './check.mjs';
 export { dress } from './dress.mjs';
 export { pageErrors } from './errors.mjs';
 export { film } from './film.mjs';
+export { checkFlow } from './flows.mjs';
 export { frames, steady } from './frames.mjs';
 export { gif } from './gif.mjs';
 export { launch, until } from './launch.mjs';
