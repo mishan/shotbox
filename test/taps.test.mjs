@@ -605,6 +605,28 @@ test('taps: whatever sends it, a request counts from the click on and never from
                 });
 });
 
+test('taps: of requests to one address, each has its own time, or the earliest it could have', { skip: why }, async () =>
+{
+    const post = (body) => `fetch('/graphql', { method: 'POST', body: ${body} })`, json = (id) => post(`JSON.stringify({ id: '${id}' })`);
+    const blob = (id) => post(`new Blob(['{"id":"${id}"}'])`);
+    const own = { request: (req, tap) => (req.postData() ?? '').includes(`"${tap.key}"`) };
+    for (const [what, up, click, outcome, routed] of [
+        ['a dead tap\'s before the click, and another after', json('a'), json('log'), 'unclear'],
+        ['another before the click, and its own after', json('log'), json('a'), 'fine'],
+        ['the same before and after', json('a'), json('a'), 'unclear'],
+        ['bodies the browser doesn\'t tell', blob('a'), blob('log'), 'unclear', true],
+    ])
+        for (const answered of [ANSWERED.answered, undefined])
+            for (let i = 0; i < 3; i++)
+                await on(`${shop('a')}<script>buy = () => { ${click}.then(() => sold('a')) }; $('button').onmouseup = () => { ${up} }</script>`, async (page) =>
+                {
+                    if (routed)
+                        await page.route('**/graphql', (r) => r.continue());
+                    const r = await taps(page, { target: 'button', ...QUICK, ...KEY, ...own, answered });
+                    assert.deepEqual(outcomes(r), [outcome !== 'fine' ? outcome : answered ? 'answered' : 'sent'], `${what}: ${r.text}`);
+                });
+});
+
 test('taps: where the page keeps the click\'s time back, no request is known to be the click\'s', { skip: why }, async () =>
 {
     for (const [options, outcome] of [[ALL, 'unclear'], [{ ...ALL, answered: undefined }, 'unclear'], [{ ...ALL, request: undefined }, 'answered']])
@@ -673,6 +695,18 @@ test('taps: a page left before or during any step is unclear or done, and never 
     for (let step = 1; step <= 40; step += 5)
         all.push(...await Promise.all([0, 1, 2, 3, 4].flatMap((n) => [left(step + n, false), left(step + n, true)])));
     assert.ok(all.filter((o) => o === 'unclear').length > 4 && all.includes('answered'), `${all}`);
+});
+
+test('taps: a page that never stays leaves its taps unclear', { skip: why }, async () =>
+{
+    const r = await on(shop('a'), (page) =>
+    {
+        let leaving = false;
+        const watched = asking(page, () => leaving && page.goto(page.url()).catch(() => {}));
+        return taps(watched, { target: (n) => { leaving = n > 1; return 'button'; }, ...QUICK, ...ALL, count: 3, wait: 5000 });
+    });
+    assert.deepEqual(outcomes(r), ['answered', 'unclear', 'unclear'], r.text);
+    assert.match(r.taps[1].why, /the page was left/);
 });
 
 test('taps: what was tapped is let go of', { skip: why }, async () =>

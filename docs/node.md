@@ -300,11 +300,12 @@ apart; a new page forgets them all.
 
 These are `unclear` too: a click that arrives with neither `request` nor
 `answered` given; a target whose words changed under the finger; a page that
-acts before the click, as the finger comes down or, on `pointerup` or
-`touchend`, as it's lifted (one that then keeps the click back can come out
-`swallowed`); a page that was left before the tap was settled; and what a
-service worker answered, which may never have been sent (`serviceWorkers:
-'block'` in the context keeps them out).
+sends or shows something before the click, as the finger comes down or, on
+`pointerup` or `touchend`, as it's lifted (one that then keeps the click back
+and clicks for itself, as FastClick did, comes out `swallowed` where
+`answered` is all there is); a page that was left before the tap was settled;
+and what a service worker answered, which may never have been sent
+(`serviceWorkers: 'block'` in the context keeps them out).
 
 A request counts only if it's known to have left after the click. The browser
 times both, on one clock and to the microsecond, so one sent on `mouseup`,
@@ -313,14 +314,20 @@ just before the click, isn't taken for the click's, and Playwright's
 `location`, is asked for before the browser times it, so what counts is
 whether the page asked before the click. On a page that has a
 `console.timeStamp` of its own the click's time isn't known, and every tap
-whose `request` was sent is `unclear`: go by `answered` alone.
+whose `request` was sent is `unclear`: go by `answered` alone. So is one on a
+page that sends from a click listener of its own on the window, for the
+capture phase, added before `taps()` began: that runs before the click is
+timed. Of requests alike in method, address and body, or whose bodies the
+browser doesn't tell, as a blob's, each counts as having left with the first.
 
 What it doesn't notice:
 
-- a page that by itself, or by a timer set during the press, sends the very
-  request or shows the very answer asked for just after the click, or whose
-  own traffic, which a `request` that doesn't look at `tap` would take, first
-  leaves then;
+- a page that by itself sends the very request or shows the very answer asked
+  for just after the click, or whose own traffic, which a `request` that
+  doesn't look at `tap` would take, first leaves then;
+- what a page starts before the click, as on `pointerup` or `touchend`, and
+  that leaves after it: by a timer, an `await`, a lazy image, a style's
+  background, a meta refresh, or a message to a frame or a worker;
 - an answer that's taken back after the second look, or that blinks between
   two; or one that's drawn out of view or under something;
 - a tap that does what it's for and another's work too;

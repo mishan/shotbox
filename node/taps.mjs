@@ -116,10 +116,10 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
 
     if (t.stuck && !t.click)
         return ['unclear', 'the page stopped answering', false];
+    if (t.left && !t.click)
+        return ['unclear', `the page was left before ${t.target ? 'it said what the finger met' : 'there was anything to aim at'}`, false];
     if (!t.target)
         return ['missing', 'nothing on the page to aim at', false];
-    if (t.left && !t.click)
-        return ['unclear', 'the page was left before it said what the finger met', false];
     if (!t.down)
         return ['unclear', 'the page\'s own code kept the touch from being seen', !settled];
 
@@ -156,7 +156,7 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
             return ['unclear', 'a request left, but `request\' would take it for any tap\'s, or the page\'s own: have it look at `tap\'', false];
         if (early.length)
             return ['unclear', t.clicked === null ? 'the browser didn\'t say when the click was (has the page a console.timeStamp of its own?), so whether its request left after it isn\'t known: go by `answered\' alone'
-                : 'such a request left before the click too, or isn\'t known to have left after it, so the click may have sent none', !settled];
+                : 'such a request, this tap\'s or an earlier one\'s, left before the click, or isn\'t known to have left after it, so the click may have sent none', !settled];
         if (!first && shared.length)
             return ['unclear', `${plural(shared.length, 'request')} could be its own or ${others(whose)}'s`, !settled];
         if (!first)
@@ -201,7 +201,7 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
    the finger came down. */
 const restsAt = (t, sent, request) =>
 {
-    const since = sent.filter((r) => request ? isAfter(t, r) && r.fits(t) : r.at >= t.downAt && r.at <= t.shownAt + HOLD_MS);
+    const since = sent.filter((r) => request ? r.fits(t) && isAfter(t, r) : r.at >= t.downAt && r.at <= t.shownAt + HOLD_MS);
     return since.some((r) => r.doneAt === null) || request && !since.length ? Infinity
         : Math.max(t.shownAt, ...since.map((r) => r.doneAt)) + HOLD_MS;
 };
@@ -326,13 +326,29 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
     };
     /* When the page sent it, by the browser's clock: this process hears of it
        later, and a finger's lift and its click are less than 1 ms apart.
-       Playwright doesn't say which of the browser's requests is which. */
-    const left = [], sames = (r, l) => l.of === `${r.req.method()} ${r.req.url()}` && Math.abs(l.at - r.heardAt) < 1000;
-    const timed = (r) =>
+       Playwright doesn't say which of the browser's requests is which, so of
+       all it could be, a request left as early as the earliest, or it isn't
+       known when, and came `at' the last before it was heard of. */
+    const left = new Map(), toOf = (method, url) => `${method} ${url}`;
+    const bodyOf = (entries) =>
     {
-        const i = left.findLastIndex((l) => sames(r, l));
-        if (i >= 0)
-            [{ at: r.at, left: r.left }] = left.splice(i, 1);
+        const all = (entries ?? []).filter((e) => e.bytes).map((e) => Buffer.from(e.bytes, 'base64'));
+        return all.length ? Buffer.concat(all) : null;
+    };
+    const timesOf = (r) =>
+    {
+        const all = left.get(toOf(r.req.method(), r.req.url())) ?? [];
+        if (r.times?.of !== all.length || r.times.heardAt !== r.heardAt)
+        {
+            /* Neither tells of a body in every case, as of a blob. */
+            const body = r.req.postDataBuffer(), could = all.filter((l) => !body || !l.body || body.equals(l.body));
+            /* Heard of in whole milliseconds, so up to one early. */
+            const before = could.filter((l) => l.at < r.heardAt + 1);
+            r.times = { of: all.length, heardAt: r.heardAt,
+                        left: !could.length || could.some((l) => l.left === null) ? null : could.reduce((least, l) => Math.min(least, l.left), Infinity),
+                        at: before.length ? before.reduce((most, l) => Math.max(most, l.at), 0) : r.heardAt };
+        }
+        return r.times;
     };
     /* When each click was, by its stamp, on the clock requests are timed by. */
     const clicks = new Map();
@@ -348,42 +364,40 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
     const goes = ({ frameId, url }) =>
     {
         const to = `${frameId} ${url.split('#')[0]}`;
-        if (!goings.has(to))
-            goings.set(to, Math.max(0, ...clicks.values()) + 0.001);
+        const { n = 0, at = Math.max(0, ...clicks.values()) + 0.001 } = goings.get(to) ?? {};
+        goings.set(to, { n: n + 1, at });
     };
     const leftAt = ({ requestId, loaderId, frameId, timestamp, request: { url } }) =>
     {
         if (requestId !== loaderId)
             return timestamp * 1000;
-        const to = `${frameId} ${url}`, at = goings.get(to) ?? null;
-        goings.delete(to);
+        const to = `${frameId} ${url}`, { n = 0, at = null } = goings.get(to) ?? {};
+        if (n > 1)
+            goings.set(to, { n: n - 1, at });
+        else
+            goings.delete(to);
         return at;
     };
     const leaves = (sending) =>
     {
-        const { request: { method, url }, wallTime, redirectResponse } = sending;
+        const { request: { method, url, postDataEntries }, wallTime, redirectResponse } = sending, to = toOf(method, url);
         if (redirectResponse)
             return;
-        const l = { of: `${method} ${url}`, at: wallTime * 1000, left: leftAt(sending) }, r = sent.findLast((s) => s.left === null && sames(s, l));
-        left.push(l);
-        if (r)
-            timed(r);
+        if (!left.has(to))
+            left.set(to, []);
+        left.get(to).push({ at: wallTime * 1000, left: leftAt(sending), body: bodyOf(postDataEntries) });
     };
     const began = (req) =>
     {
         const known = new Map();
         const says = (o, n) => { const k = `${past.indexOf(o)} ${o.n} ${n}`; if (!known.has(k)) known.set(k, boolean(req, { ...o.aim, n })); return known.get(k); };
-        const heardAt = Date.now();
-        const r = { req, heardAt, at: heardAt, left: null, doneAt: null, status: null, error: null, worker: false, to: null,
+        const r = { req, heardAt: Date.now(), get at () { return timesOf(this).at; }, get left () { return timesOf(this).left; }, doneAt: null, status: null, error: null, worker: false, to: null,
                     get anyones () { try { return boolean(req, NOBODY); } catch { return false; } },
                     fits: (t, n = t.n) => Boolean(t.aim) && says(t, n) };
         /* Where it's sent on to is part of its answer, not another request. */
         const from = byReq.get(req.redirectedFrom());
         if (!from)
-        {
             sent.push(r);
-            timed(r);
-        }
         byReq.set(req, from ?? r);
     };
     const ended = async (req, error) =>
@@ -397,8 +411,8 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
             return;
         const { startTime } = r.req.timing();
         /* The browser's own time, where this process was slow to hear. */
-        if (startTime > 0 && r.left === null)
-            r.at = Math.min(r.at, startTime);
+        if (startTime > 0)
+            r.heardAt = Math.min(r.heardAt, startTime);
         Object.assign(r, { status: res?.status() ?? null, worker: res?.fromServiceWorker() ?? false,
                            error: error ?? (res ? null : 'no reply'), to: pathOf(req.url()) === pathOf(r.req.url()) ? null : pathOf(req.url()), doneAt: at });
     };
@@ -537,10 +551,11 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         try { seen = await within(again(() => look(n))); }
         catch (e)
         {
-            if (e !== STUCK)
+            if (e !== STUCK && (page.isClosed() || !LEFT.test(e.message)))
                 throw e;
             all.push(t);
-            return stuck(t);
+            t.left = e !== STUCK;
+            return t.left || stuck(t);
         }
         if (!seen)
             return false;
