@@ -4,6 +4,10 @@
 
 ### Changes to check when upgrading
 
+- A tree saved by `a11y contrast --save` before this release leaves out
+  every read-only text view outside a web page when measured again with
+  `--from`: it doesn't say whether anything's in it. Save it again.
+
 - A lint or contrast line on an editable field in a web page no longer
   ends with what's typed in it, only its field's name, if it has one:
   what's typed can be anything.
@@ -74,6 +78,17 @@
   memory, for a test with frames made by hand at exact times.
 
 ### Fixed
+
+- On X11, a tooltip or menu named as its program's window, as GTK 4
+  names them where a program sets its name, is passed over by
+  `--window` where that window matches too, so `check` no longer counts
+  two windows.
+- `a11y contrast` leaves out a read-only text view with nothing in it,
+  which draws nothing to measure: GTK 4's failed as `text not found,
+  but nothing where it can be has the contrast it needs`.
+- `a11y tabwalk --window RE` fails, naming the modal window, where RE's
+  window is behind one of its program's, rather than walk the keys the
+  modal one has. A walk cut short by `--max` says to raise it.
 
 - `drag` does a drag and drop in GTK 4, and in GTK 3 on Wayland, where
   nothing was dropped: it takes a third of a second now, not a few

@@ -45,7 +45,9 @@ sealed session, waits, takes the picture and stops everything.
   matched in full)
   rather than the whole display, and waits for it to appear. `app=RE`
   matches its app id instead: a Wayland window's `app_id`, or an X
-  window's `WM_CLASS`, instance or class. Every `--window` and every
+  window's `WM_CLASS`, instance or class. On X11, a tooltip or menu
+  named as its program's window is passed over where that window is
+  found too. Every `--window` and every
   `window` wait takes either; a title that really does start with `app=`
   can be written `[a]pp=...`. A window wait that gives up says the
   windows there are, the nearest first, with their app ids on Wayland (or

@@ -986,7 +986,7 @@ class Server:
         return "\n".join(walk_lines(key or "Tab", most, [Node(n) for n in got["focus"]],
                                     got["end"], [Node(n) for n in got["unreached"]],
                                     got["began"] and Node(got["began"]),
-                                    focus="click it with click_element"))
+                                    focus="click it with click_element", more="a bigger most"))
 
     def get_speech(self, session, keys=None, window=None, most=50):
         s = self.a11y_session(session)
