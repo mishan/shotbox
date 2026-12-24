@@ -102,18 +102,34 @@ export const tabs = (textSizes, ready = async () => {}) =>
 
 export const why = (e) => stripVTControlCharacters(e.message).split('\n')[0];
 
+const pixels = (size, textSize) => Math.round(size * textSize / 100);
+
+export const enlarge = async ({ chrome }, { textSize }) =>
+{
+    if (chrome)
+        await within(chrome.send('Page.setFontSizes', { fontSizes: { standard: pixels(16, textSize), fixed: pixels(13, textSize) } }));
+};
+
+/* That the browser's text size is still the view's, as other things set it
+   back. An `em' in a media query is that size, whatever the page's styles. */
+export const enlarged = async ({ page, chrome }, { textSize }) =>
+{
+    if (chrome && !await within(page.evaluate((px) => [`1em - ${px + 0.5}px`, `${px - 0.5}px - 1em`]
+        .every((over) => matchMedia(`(min-width: calc((${over}) * 1e6))`).matches), pixels(16, textSize))))
+        throw new Error(`its text didn't stay at ${textSize}%`);
+};
+
 /* The page of a view, loaded, still and, if it's to be, opened. Throws if it
    isn't the page asked for, and gives what throws if it's no longer that. With
    `quiet', which waits for the network, a picture that never comes doesn't
    keep the rest from being looked at. */
-export const load = async ({ page, chrome }, p, view, height, quiet = null) =>
+export const load = async (tab, p, view, height, quiet = null) =>
 {
-    const { width, theme, textSize } = view;
+    const { page } = tab, { width, theme } = view;
 
     await within(page.setViewportSize({ width, height }));
     await within(page.emulateMedia({ colorScheme: theme }));
-    if (chrome)
-        await within(chrome.send('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * textSize / 100), fixed: Math.round(13 * textSize / 100) } }));
+    await enlarge(tab, view);
 
     /* From elsewhere, or an address with a # in it wouldn't load again. */
     await page.goto('about:blank');
@@ -137,6 +153,7 @@ export const load = async ({ page, chrome }, p, view, height, quiet = null) =>
             throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.search}${came.hash}`);
     };
     arrived();
+    await enlarged(tab, view);
     if (p.open)
     {
         await within(p.open(page, view), OPEN_MS);

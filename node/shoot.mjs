@@ -22,7 +22,7 @@ import path from 'node:path';
 import { compare } from './compare-page.mjs';
 import { inspect, network, sum } from './doubts.mjs';
 import { SEED } from './frames.mjs';
-import { checkPages, load, tabs, views as viewsOf, why, within } from './visit.mjs';
+import { checkPages, enlarge, enlarged, load, tabs, views as viewsOf, why, within } from './visit.mjs';
 
 /* A WebP's side is 16,383 at most. */
 const TALLEST = 16000;
@@ -185,13 +185,22 @@ export async function shoot (context, pages, {
     };
     const side = (png, masks) => ({ png: png.toString('base64'), masks });
 
-    const picture = async (of, page, view, masks, doubts) =>
+    const picture = async (of, tab, view, masks, doubts) =>
     {
+        const { page } = tab;
         const tall = await within(page.evaluate(() => Math.max(document.documentElement.scrollHeight, innerHeight)));
         const wide = await within(page.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)));
-        const take = () => within(page.screenshot({ fullPage: true, scale: 'css', animations: 'disabled', caret: 'hide',
+        const shot = () => within(page.screenshot({ fullPage: true, scale: 'css', animations: 'disabled', caret: 'hide',
             clip: { x: 0, y: 0, width: wide, height: Math.min(tall, TALLEST) },
             mask: masks.map((m) => page.locator(m.selector)), maskColor: '#888' }));
+        /* A picture of more than the window puts the text size back to 100%. */
+        const take = async () =>
+        {
+            await enlarged(tab, view);
+            const png = await shot();
+            await enlarge(tab, view);
+            return png;
+        };
         view.cut = tall > TALLEST;
         if (view.cut)
             doubts.push([`only its first ${TALLEST} px were compared of`, `${tall}`]);
@@ -265,7 +274,7 @@ export async function shoot (context, pages, {
 
         const masks = [...mask, ...p.mask ?? []], covered = [];
         net.mark(until === null ? [] : net.asked());
-        const png = await picture(of, page, view, masks, doubts);
+        const png = await picture(of, tab, view, masks, doubts);
         for (const { selector, reason } of masks)
             covered.push({ selector, reason, boxes: await boxes(page, selector) });
         const hidden = covered.flatMap((m) => m.boxes);

@@ -434,6 +434,13 @@ test('shoot: draws what comes with a scroll, and what was opened as it is', { sk
     assert.deepEqual((await join({ out }, plain)).changed.map((v) => v.page).sort(), ['calm', 'far', 'menu', 'reveal']);
 });
 
+test('shoot: a page longer than the window is drawn at its text size', { skip: why }, async () =>
+{
+    const { out, views } = await run({ a: `<style>body { font-size: 1rem }</style>${words(60)}` }, { textSizes: [100, 200] });
+    const [plain, large] = await Promise.all(views.map(async (v) => (await fs.readFile(path.join(out, v.file))).readUInt32BE(20)));
+    assert.ok(plain > 900 && large > 1.5 * plain, `${plain} px, ${large} px`);
+});
+
 test('before-after: a page that couldn\'t be drawn is said at the top', { skip: why }, async () =>
 {
     const leaves = (ms) => `<p>Here</p><script>fetch("/x").then(() => setTimeout(() => { location = "/_login"; }, ${ms}))</script>`;
