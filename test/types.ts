@@ -17,9 +17,9 @@
 import { chromium } from 'playwright';
 
 import { accessible, beforeAfter, checks, dress, film, frames, gif, launch, layout, mutated, pageErrors,
-         sealed, serve, shoot, steady, sweep, until } from 'shotbox';
+         sealed, serve, shoot, steady, sweep, taps, until } from 'shotbox';
 import type { BeforeAfter, Checks, Dressing, Finding, GifOptions, Launched, Layout, Recorder, Reel,
-              Seal, Shoot, Sweep } from 'shotbox';
+              Seal, Shoot, Sweep, Tap, Taps } from 'shotbox';
 import { serve as serveToo } from 'shotbox/serve';
 import { accessible as accessibleToo } from 'shotbox/a11y';
 import { checks as checksToo } from 'shotbox/check';
@@ -35,9 +35,10 @@ import { sealed as sealedToo } from 'shotbox/sealed';
 import { sweep as sweepToo } from 'shotbox/sweep';
 import { shoot as shootToo } from 'shotbox/shoot';
 import { beforeAfter as beforeAfterToo } from 'shotbox/before-after';
+import { taps as tapsToo } from 'shotbox/taps';
 
 void [serveToo, accessibleToo, checksToo, dressToo, pageErrorsToo, filmToo, framesToo, gifToo,
-      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo, shootToo, beforeAfterToo];
+      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo, shootToo, beforeAfterToo, tapsToo];
 
 const t: Checks = checks(process.stderr);
 const held: boolean = t.check(1 + 1 === 2, 'arithmetic');
@@ -76,6 +77,12 @@ const shot: Shoot = await shoot(context, [{ name: 'home', url: '/', mask: [{ sel
 const compared: BeforeAfter = await beforeAfter(browser, 'before', 'after', { out: 'page', title: 't', versions: ['a', 'b'], date: 'today' });
 const doubt: string | undefined = compared.doubted[0]?.doubts[0]?.doubt;
 const place: number | undefined = compared.changed[0]?.places[0]?.after.y;
+const tapped: Taps = await taps(page, { target: (n) => n < 9 ? page.locator('.buy') : null, count: 20,
+    key: (el) => el.closest('li').id, request: (req, tap) => req.url().endsWith(`/${tap.key}`),
+    answered: ({ key }) => ({ gone: `#${key}`, still: 'ul' }), pace: [200, 400], press: 80 });
+const lost: Tap | undefined = tapped.wrong.find((tap) => tap.outcome === 'swallowed');
+const went: string | null | undefined = lost?.click?.under?.key;
+const late: number = tapped.counts.late + (lost?.requests[0]?.afterMs ?? 0);
 
 const options: GifOptions = { width: 840, fps: 8, from: reel.from, colors: 64,
                               dither: 'none' };
@@ -102,7 +109,7 @@ await browser.close();
 await seal.close();
 site.close();
 
-void [shot.failed, place, doubt, swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
+void [went, late, shot.failed, place, doubt, swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
 process.exitCode = t.done();
 
 /* And what it should refuse. */
@@ -113,6 +120,10 @@ void gif('a.webm', 'a.gif', { colors: '64' });
 void shoot(context, [], { out: 'a', mask: [{ selector: '.a' }] });
 // @ts-expect-error: an ignore says why
 void layout(page, { ignore: [{ selector: '.a', kind: 'cut' }] });
+// @ts-expect-error: a locator can't be read at the click
+void taps(page, { target: 'a', answered: () => page.locator('b') });
+// @ts-expect-error: something has to be aimed at
+void taps(page, { count: 3 });
 // @ts-expect-error: film() takes a page, not a context
 void film(context);
 // @ts-expect-error: a seal's env is set once

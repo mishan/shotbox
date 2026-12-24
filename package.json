@@ -20,7 +20,8 @@
     "./mutate": "./node/mutate.mjs",
     "./sealed": "./node/sealed.mjs",
     "./shoot": "./node/shoot.mjs",
-    "./sweep": "./node/sweep.mjs"
+    "./sweep": "./node/sweep.mjs",
+    "./taps": "./node/taps.mjs"
   },
   "bin": { "shotbox-serve": "node/serve.mjs" },
   "files": ["node"],
