@@ -62,7 +62,7 @@ from pathlib import Path
 
 from . import __version__, a11y, color, kept, mcp, mutation, pad, sound, term, usage, x, xtest
 from . import check as checks
-from .screen import Screen, SessionError, drop_tree, hushed, mark_redacted, wheel
+from .screen import Screen, SessionError, Unchanged, drop_tree, hushed, mark_redacted, wheel
 from .session import NEEDS, Session, off_the_clock, unclocked
 
 
@@ -1054,14 +1054,25 @@ def pointer_command(name, what):
             p.add_argument("--button", type=int, default=1, help="1 left, 2 middle, 3 right")
             g = held_options(p, "the button", "it")
             g.add_argument("--double", action="store_true", help="click twice")
+            p.add_argument("--expect-change", type=run_seconds, nargs="?", const=5.0,
+                           metavar="SECS",
+                           help="after X and Y: fail, exit 1, if the screen doesn't change "
+                                "within SECS (5), hovering first until it holds still; exit 2 "
+                                "if it couldn't be told, or clicked")
         if name == "scroll":
             p.add_argument("dy", type=int, help="clicks down; up if negative")
             p.add_argument("dx", type=int, nargs="?", default=0,
                            help="clicks right; left if negative")
         a = p.parse_args(argv)
         if name == "click":
-            held_here(inside(), a).click(a.x, a.y, window=a.window, button=a.button,
-                                         double=a.double, hold=a.hold, state=a.state)
+            if a.expect_change and (a.hold is not None or a.state):
+                p.error("--expect-change goes with a whole click, not --hold, --down or --up")
+            try:
+                held_here(inside(), a).click(a.x, a.y, window=a.window, button=a.button,
+                                             double=a.double, hold=a.hold, state=a.state,
+                                             expect_change=a.expect_change)
+            except (SystemExit, OSError) as e:   # an error, not a click that changed nothing
+                raise SessionError(str(e).removeprefix("shotbox: ")) from None
         elif name == "scroll":
             wheel(a.dy, a.dx)
             inside().scroll(a.x, a.y, a.dy, a.dx, window=a.window)
@@ -1867,8 +1878,11 @@ def main(argv=None):
         return COMMANDS[argv[0]](argv[1:])
     except (SessionError, xtest.XError) as e:
         sys.stderr.write(f"shotbox: {hushed(str(e), os.environ)}\n")
-        # check's 1 is a problem in what it checked.
-        return 2 if argv[0] == "check" else 1
+        # check's 1 is a problem in what it checked, and a click's with
+        # --expect-change, one that changed nothing.
+        told = argv[0] == "check" or (argv[0] == "click" and not isinstance(e, Unchanged)
+                                      and any(w.startswith("--e") for w in argv))
+        return 2 if told else 1
     except KeyboardInterrupt:
         return 130
 

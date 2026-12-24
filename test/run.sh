@@ -2643,6 +2643,12 @@ scrolled() {
 }
 scrolled && ok "scroll: down and right, then back" \
   || fail "scroll: $(cat "$tmp/list-there" "$tmp/list" 2>/dev/null)"
+# A click that's to change something, on X11 and, where there's sway, Wayland.
+set +e; python3 "$here/expect_test.py" "$sb" $(command -v sway >/dev/null && command -v grim >/dev/null && echo --wayland) \
+  > "$tmp/expect.log" 2>&1; st=$?; set -e
+cat "$tmp/expect.log"
+fails=$((fails + $(grep -c '^FAIL' "$tmp/expect.log" || true)))
+[ $st = 0 ] || grep -q "^FAIL" "$tmp/expect.log" || fail "expect_test.py: status $st"
 # A toolkit's drag and drop, which has to see the pointer on its way: a row
 # of a GTK 4 list, dropped beside it.
 dropped() {
