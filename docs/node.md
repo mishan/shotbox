@@ -317,8 +317,10 @@ whether the page asked before the click. On a page that has a
 whose `request` was sent is `unclear`: go by `answered` alone. So is one on a
 page that sends from a click listener of its own on the window, for the
 capture phase, added before `taps()` began: that runs before the click is
-timed. Of requests alike in method, address and body, or whose bodies the
-browser doesn't tell, as a blob's, each counts as having left with the first.
+timed. A request counts for a fine only once its reply's own times prove
+which of the browser's it was. When a worker's request left isn't known, nor
+when one from a frame that has a process of its own did, so a tap that sends
+only from those is always `unclear` with a `request`.
 
 What it doesn't notice:
 

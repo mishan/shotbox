@@ -37,6 +37,9 @@ const CLICK_MS = 1000;
 const PARTS = 4;
 /* An answer still there so long after the last reply is there to stay. */
 const HOLD_MS = 250;
+/* The browser's two accounts of when one request began are this near, however
+   busy it is. */
+const NEAR_MS = 100;
 /* What's left to do as a run ends, on a page that may be frozen. */
 const END_MS = 1000;
 /* What Playwright says when a page was left under a question to it. */
@@ -165,6 +168,8 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
             return ['unanswered', `its request left after ${Math.round(first.at - t.upAt)} ms, and had no whole reply in ${wait} ms`, true];
         if (last.error || last.status >= 400)
             return ['unanswered', `its request left after ${Math.round(first.at - t.upAt)} ms: ${last.error ?? `answered ${last.status}`}`, true];
+        if (!own.every((r) => r.proof))
+            return ['unclear', 'when its request left isn\'t known: the browser doesn\'t say of a worker\'s, or of one it had the answer to', now - last.doneAt < CLICK_MS];
         if (last.worker)
             return ['unclear', 'a service worker answered its request, which may never have been sent: give the context serviceWorkers: \'block\'', false];
     }
@@ -326,29 +331,37 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
     };
     /* When the page sent it, by the browser's clock: this process hears of it
        later, and a finger's lift and its click are less than 1 ms apart.
-       Playwright doesn't say which of the browser's requests is which, so of
-       all it could be, a request left as early as the earliest, or it isn't
-       known when, and came `at' the last before it was heard of. */
-    const left = new Map(), toOf = (method, url) => `${method} ${url}`;
-    const bodyOf = (entries) =>
+       Playwright doesn't say which of the browser's requests is which, and a
+       worker's aren't told of here. The reply's own times, to the microsecond,
+       prove it, unless more requests than were told of have the same. Until
+       then it's guessed to be the last of its address before it was heard of,
+       which is never enough for a fine. */
+    const left = new Map(), byId = new Map(), replies = new Map(), toOf = (method, url) => `${method} ${url}`;
+    const likesOf = (to) => { if (!left.has(to)) left.set(to, []); return left.get(to); };
+    const repliesOf = (reply) => { if (!replies.has(reply)) replies.set(reply, { told: [], heard: [] }); return replies.get(reply); };
+    const proofOf = (r) =>
     {
-        const all = (entries ?? []).filter((e) => e.bytes).map((e) => Buffer.from(e.bytes, 'base64'));
-        return all.length ? Buffer.concat(all) : null;
+        if (!r.reply)
+            return null;
+        const [told, heard] = Object.values(repliesOf(r.reply)).map((all) => all.filter((o) => Math.abs(o.start - r.start) < NEAR_MS));
+        return told.length >= heard.length ? told.reduce((a, b) => a.left === null || b.left !== null && a.left <= b.left ? a : b) : null;
     };
     const timesOf = (r) =>
     {
-        const all = left.get(toOf(r.req.method(), r.req.url())) ?? [];
-        if (r.times?.of !== all.length || r.times.heardAt !== r.heardAt)
-        {
-            /* Neither tells of a body in every case, as of a blob. */
-            const body = r.req.postDataBuffer(), could = all.filter((l) => !body || !l.body || body.equals(l.body));
-            /* Heard of in whole milliseconds, so up to one early. */
-            const before = could.filter((l) => l.at < r.heardAt + 1);
-            r.times = { of: all.length, heardAt: r.heardAt,
-                        left: !could.length || could.some((l) => l.left === null) ? null : could.reduce((least, l) => Math.min(least, l.left), Infinity),
-                        at: before.length ? before.reduce((most, l) => Math.max(most, l.at), 0) : r.heardAt };
-        }
-        return r.times;
+        const proof = proofOf(r), all = proof ? [] : r.likes ??= likesOf(r.asks);
+        /* Heard of in whole milliseconds, so up to one early. */
+        for (; r.met < all.length && all[r.met].at < r.heardAt + 1; r.met++)
+            r.guess = all[r.met];
+        return proof ?? r.guess ?? { at: r.heardAt, left: null };
+    };
+    const replied = ({ requestId, response: { timing } }) =>
+    {
+        const l = byId.get(requestId);
+        byId.delete(requestId);
+        if (!l || !timing)
+            return;
+        l.start = (timing.requestTime - l.sentAt) * 1000 + l.at;
+        repliesOf(`${l.to} ${timing.sendStart} ${timing.receiveHeadersEnd}`).told.push(l);
     };
     /* When each click was, by its stamp, on the clock requests are timed by. */
     const clicks = new Map();
@@ -380,18 +393,20 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
     };
     const leaves = (sending) =>
     {
-        const { request: { method, url, postDataEntries }, wallTime, redirectResponse } = sending, to = toOf(method, url);
+        const { requestId, request: { method, url }, wallTime, timestamp, redirectResponse } = sending, to = toOf(method, url);
         if (redirectResponse)
-            return;
-        if (!left.has(to))
-            left.set(to, []);
-        left.get(to).push({ at: wallTime * 1000, left: leftAt(sending), body: bodyOf(postDataEntries) });
+            return replied({ requestId, response: redirectResponse });
+        const l = { to, at: wallTime * 1000, sentAt: timestamp, left: leftAt(sending) };
+        byId.set(requestId, l);
+        likesOf(to).push(l);
     };
     const began = (req) =>
     {
         const known = new Map();
         const says = (o, n) => { const k = `${past.indexOf(o)} ${o.n} ${n}`; if (!known.has(k)) known.set(k, boolean(req, { ...o.aim, n })); return known.get(k); };
-        const r = { req, heardAt: Date.now(), get at () { return timesOf(this).at; }, get left () { return timesOf(this).left; }, doneAt: null, status: null, error: null, worker: false, to: null,
+        const r = { req, heardAt: Date.now(), get at () { return timesOf(this).at; }, get left () { return timesOf(this).left; },
+                    asks: toOf(req.method(), req.url()), likes: null, met: 0, guess: null, get proof () { return proofOf(this); }, reply: null, start: null,
+                    doneAt: null, status: null, error: null, worker: false, to: null,
                     get anyones () { try { return boolean(req, NOBODY); } catch { return false; } },
                     fits: (t, n = t.n) => Boolean(t.aim) && says(t, n) };
         /* Where it's sent on to is part of its answer, not another request. */
@@ -405,14 +420,20 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         const r = byReq.get(req);
         if (!r || req.redirectedTo())
             return;
-        const at = Date.now(), res = error ? null : await req.response().catch(() => null);
+        const at = Date.now(), { startTime, requestStart, responseStart } = r.req.timing();
+        const got = error && responseStart < 0 ? null : await req.response().catch(() => null);
+        /* Chromium calls a reply with no body to read an aborted one. */
+        if ([204, 205].includes(got?.status()))
+            error = null;
+        const res = error ? null : got;
         /* What it's sent on to is still to be heard of. */
         if (res && res.status() >= 300 && res.status() < 400 && res.status() !== 304)
             return;
-        const { startTime } = r.req.timing();
-        /* The browser's own time, where this process was slow to hear. */
-        if (startTime > 0)
-            r.heardAt = Math.min(r.heardAt, startTime);
+        if (responseStart >= 0 && !r.reply)
+        {
+            Object.assign(r, { reply: `${r.asks} ${requestStart} ${responseStart}`, start: startTime });
+            repliesOf(r.reply).heard.push(r);
+        }
         Object.assign(r, { status: res?.status() ?? null, worker: res?.fromServiceWorker() ?? false,
                            error: error ?? (res ? null : 'no reply'), to: pathOf(req.url()) === pathOf(r.req.url()) ? null : pathOf(req.url()), doneAt: at });
     };
@@ -470,9 +491,11 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
             }
     };
 
+    /* What the caller's own code threw, which is never the page's doing. */
+    const theirs = new Set();
     const look = async (n) =>
     {
-        const what = typeof target === 'function' ? await target(n) : target;
+        const what = typeof target === 'function' ? await (async () => target(n))().catch((e) => { theirs.add(e); throw e; }) : target;
         if (what === null || what === undefined)
             return null;
         const [el] = await visible(page, what).first().elementHandles();
@@ -551,7 +574,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         try { seen = await within(again(() => look(n))); }
         catch (e)
         {
-            if (e !== STUCK && (page.isClosed() || !LEFT.test(e.message)))
+            if (e !== STUCK && (theirs.has(e) || page.isClosed() || !LEFT.test(e.message)))
                 throw e;
             all.push(t);
             t.left = e !== STUCK;
@@ -611,6 +634,7 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
             if (over)
                 return chrome.detach();
             chrome.on('Network.requestWillBeSent', leaves);
+            chrome.on('Network.responseReceived', replied);
             await chrome.send('Network.enable');
             chrome.on('Performance.metrics', stamped);
             await chrome.send('Performance.enable');

@@ -52,6 +52,8 @@ before(async () =>
     browser = await chromium.launch({ env: seal.env });
     server = http.createServer((req, res) =>
     {
+        if (req.url === '/buy/empty')
+            return res.writeHead(204).end();
         const to = { '/buy/tobad': '/buy/bad', '/buy/tologin': '/login' }[req.url];
         const { pathname } = new URL(req.url, 'http://site.test');
         if (pathname === '/buy/hang')
@@ -551,7 +553,7 @@ test('taps: a request sent again by the page is not the next press\'s', { skip: 
 
 test('taps: sent needs a whole reply, from the address asked, that is no error', { skip: why }, async () =>
 {
-    for (const [id, outcome] of [['tobad', 'unanswered'], ['tologin', 'unclear'], ['cut', 'unanswered'], ['a', 'sent']])
+    for (const [id, outcome] of [['tobad', 'unanswered'], ['tologin', 'unclear'], ['cut', 'unanswered'], ['empty', 'sent'], ['a', 'sent']])
     {
         const r = await tapped(shop(id), { answered: undefined });
         assert.deepEqual(outcomes(r), [outcome], `${id}: ${r.text}`);
@@ -819,6 +821,7 @@ test('taps: a mistake in what was given is the caller\'s, not the page\'s', { sk
     const refused = (options, how) => assert.rejects(tapped(shop('a'), options), how);
     await refused({ answered: () => '#a >> [' }, /answered/);
     await refused({ answered () { return undefined.key; } }, /undefined/);
+    await refused({ target: () => { throw new Error('no route to navigate by'); } }, /no route/);
     await refused({ request: async () => false }, /true or false/);
     await refused({ request: (req) => req.postData()?.includes('a') }, /true or false/);
     await refused({ request: '/buy' }, /request is a function/);
@@ -1073,6 +1076,72 @@ test('taps: no page of random parts gets a fine for a press that did not do it',
     assert.deepEqual(all.flatMap((r) => r.false_), []);
     /* Calling everything unclear would pass too. */
     assert.ok(all.reduce((n, r) => n + r.fine, 0) >= all.length / 2, `${all.reduce((n, r) => n + r.fine, 0)} fine`);
+});
+
+test('taps: a page that sends thousands alike holds up no tap', { skip: why }, async () =>
+{
+    const r = await tapped(`${shop('a', 'b', 'c')}<script>const body = 'x'.repeat(1024);
+        buy = (id) => { sold(id); if (id === 'a') for (let n = 0; n < 8000; n++) fetch('/buy/log', { method: 'POST', body }).then((r) => r.text()); }</script>`,
+        { target: (n) => `li:nth-child(${n}) button`, count: 3, request: undefined, wait: 14000 });
+    assert.deepEqual(outcomes(r), ['answered', 'answered', 'answered'], r.text);
+});
+
+/* A page that sends one address requests that only a header, the body or the
+   frame tells apart, from the page, a frame or a worker, whose requests the
+   browser doesn't time. `own' are what `request' takes: with a dead button,
+   all begun before the click. */
+const twins = async (seed, live) =>
+{
+    let x = seed * 6007 + 3;
+    const roll = () => (x = x * 48271 % 2147483647) / 2147483647, one = (all) => all[Math.floor(roll() * all.length)];
+    roll();
+    const by = one(['header', 'body', 'frame']), routed = one(['', 'continue', 'fulfill']), shown = roll() < 0.4;
+    const send = (own, from) =>
+    {
+        const init = { method: 'POST', headers: by === 'header' ? { 'x-for': own ? 'a' : 'log' } : {}, body: by === 'body' ? own ? 'for a' : 'for log' : 'same' };
+        const of = by === 'frame' && own ? 'frames.a' : 'window';
+        return `${of}.${from === 'worker' ? 'work.postMessage' : 'send'}(['/buy/${one(['', 'late'])}', ${JSON.stringify(init)}]);`;
+    };
+    const on_ = { pointerdown: '', pointerup: '', mouseup: '', click: '' }, begun = [];
+    const add = (own, from, at, ms = 0) => { begun.push(`${own ? 'own' : 'other'} from ${from} on ${at}${ms ? ` + ${ms}` : ''}`); on_[at] += ms ? `setTimeout(() => { ${send(own, from)} }, ${ms});` : send(own, from); };
+    if (live)
+        add(true, 'page', 'click');
+    else
+        for (let n = 1 + Math.floor(roll() * 2); n; n--)
+            add(true, one(['page', 'worker', 'worker']), one(['pointerdown', 'pointerup', 'mouseup', 'mouseup']));
+    for (let n = 1 + Math.floor(roll() * 3); n; n--)
+        add(false, one(['page', 'page', 'worker']), one(Object.keys(on_)), one([0, 0, 0, 5, 40]));
+    const fit = { header: (req, tap) => req.headers()['x-for'] === tap.key, body: (req, tap) => req.postData() === `for ${tap.key}`,
+                  frame: (req, tap) => req.frame().name() === tap.key }[by];
+
+    const html = `${HEAD}${shop('a')}<iframe name="a" src="/next"></iframe><script>buy = () => {};
+        const ready = (w) => { w.send = ([to, init]) => w.fetch(to, init).catch(() => {}); w.work = new w.Worker(URL.createObjectURL(new Blob([
+            'onmessage = ({ data: [to, init] }) => fetch("' + location.origin + '" + to, init).catch(() => {})']))); };
+        ready(window); $('iframe').onload = () => { ready(frames.a); setTimeout(() => { window.set = true; }, 100); };
+        ${Object.entries(on_).map(([type, js]) => `$('button').addEventListener('${type}', () => { ${js}${shown && type === 'click' ? 'setTimeout(() => sold("a"), 20);' : ''} });`).join('\n')}</script>`;
+    /* Many at once, and `on' serves one page at a time. */
+    return on('', async (page) =>
+    {
+        await page.route('**/twins', (r) => r.fulfill({ contentType: 'text/html', body: html }));
+        await page.goto('/twins');
+        if (routed)
+            await page.route('**/buy/*', (r) => routed === 'continue' ? r.continue() : r.fulfill({ body: 'ok' }));
+        await page.waitForFunction('window.set');
+        let began = 0;
+        page.on('request', (req) => { began += Number(req.url().includes('/buy/') && fit(req, { key: 'a' })); });
+        const r = await taps(page, { target: 'button', ...QUICK, ...KEY, request: (req, tap) => req.url().includes('/buy/') && fit(req, tap), answered: shown ? () => '.sold' : undefined });
+        return { outcome: r.taps[0].outcome, began, text: `seed ${seed}, by ${by}${routed && `, ${routed}`}: ${begun.join('; ')}\n${r.text}` };
+    });
+};
+
+test('taps: no request the browser didn\'t time, or another\'s time, makes a dead tap fine', { skip: why }, async () =>
+{
+    const [from, to] = process.env.TAPS_SEEDS?.split('-').map(Number) ?? [1, 40], dead = [], live = [];
+    for (let s = from; s <= to; s += 10)
+        await Promise.all(Array.from({ length: Math.min(10, to - s + 1) }, async (_, i) => { dead.push(await twins(s + i, false)); live.push(await twins(s + i, true)); }));
+    assert.deepEqual(dead.filter((r) => r.outcome === 'answered' || r.outcome === 'sent').map((r) => r.text), []);
+    assert.deepEqual(dead.filter((r) => !r.began).map((r) => r.text), []);
+    assert.deepEqual(live.filter((r) => r.outcome !== 'answered' && r.outcome !== 'sent').map((r) => r.text), []);
 });
 
 test('taps: refuses what it could not do', { skip: why }, async () =>
