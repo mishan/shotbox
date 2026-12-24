@@ -3680,6 +3680,7 @@ browser mutate "mutated, in a browser"
 browser browser "browser helpers"
 browser layout "layout, in a browser"
 browser sweep "sweep, in a browser"
+browser taps "taps, in a browser"
 # wait idle and a browser: Chromium answers, but its page can't be asked,
 # and that's said: by its document with --a11y, by its child processes
 # without, or when it keeps off the bus. Here, where Playwright's Chromium
