@@ -420,7 +420,18 @@ def a11y_needs():
     return lacks("gdbus") or bindings(*ATSPI)
 
 
-def sandbox_needs(sandbox=("bwrap", "--dev-bind", "/", "/")):
+def x_socket():
+    """Why an X server can't have a socket that's a file; nothing if it can,
+    or if it's to make the dir. Its abstract one does but for Xwayland,
+    and for programs in a network of their own, which don't see it."""
+    d = "/tmp/.X11-unix"
+    if os.path.isdir(d) and not os.access(d, os.W_OK):
+        return (f"needs an X socket in {d}, which can't be written in"
+                + (f" (WSL mounts its own there: `sudo umount {d}`)" if os.path.ismount(d) else ""))
+    return None
+
+
+def sandbox_needs(sandbox):
     """Why bubblewrap can't make a sandbox here, `sandbox` its command;
     nothing if it can."""
     if not shutil.which("bwrap"):
@@ -465,7 +476,11 @@ def sandbox_off():
             return "off, by SHOTBOX_SANDBOX"
     except SessionError as e:
         return str(e)
-    why = sandbox_needs()
+    with tempfile.TemporaryDirectory() as d:
+        s = Session()
+        s.scratch = Path(d)
+        (s.scratch / "masked").touch(mode=0)
+        why = sandbox_needs(s._sandbox())
     if why and nothing_to_hide():
         why += "; nothing here for it to hide, so sessions don't say so"
     return why
@@ -488,7 +503,7 @@ NEEDS = {
     "sessions": lambda: lacks("dbus-daemon"),
     "X11": lambda: lacks("Xvfb", "xauth", "xwininfo", "xprop", "import"),
     "--wayland": lambda: lacks("sway", "grim", CONVERT[0]),
-    "--xwayland": lambda: lacks("Xwayland", "xprop"),
+    "--xwayland": lambda: lacks("Xwayland", "xprop") or x_socket(),
     "--desktop": lambda: lacks("gdbus"),
     "--a11y": a11y_needs,
     "a11y speak": lambda: a11y_needs() or lacks("orca"),
@@ -496,6 +511,7 @@ NEEDS = {
     "--audio": lambda: lacks("pipewire", "wireplumber", "pw-dump"),
     "--gamepads": gamepad_needs,
     "--net": lambda: lacks("bwrap", "nsenter"),
+    "--net on X11": x_socket,
     "sandbox": sandbox_off,
     "term": lambda: bindings(*VTE),
     "record": lambda: lacks("ffmpeg"),
@@ -713,6 +729,7 @@ class Session(Screen):
         parts += [p for p, on in (("--xwayland", self.xwayland), ("--desktop", self.desktop),
                                   ("--a11y", self.a11y), ("--audio", self.audio),
                                   ("--gamepads", self.gamepads), ("--net", self.net),
+                                  ("--net on X11", self.net and "X11" in parts),
                                   ("--clock", self.clock is not None)) if on]
         why = next(filter(None, (NEEDS[p]() for p in parts)), None)
         if why:
@@ -1348,9 +1365,10 @@ class Session(Screen):
         open, and so is uinput, so nothing inside can plug a device into the
         machine. A device plugged in while a program runs can still reach
         it: /dev is the machine's, live."""
-        args = ["--dev-bind", "/", "/", "--tmpfs", "/dev/input"]
-        if Path("/dev/snd").is_dir():
-            args += ["--tmpfs", "/dev/snd"]
+        args = ["--dev-bind", "/", "/"]
+        for d in ("/dev/input", "/dev/snd"):
+            if Path(d).is_dir():
+                args += ["--tmpfs", d]
         for run in self._runtime_dirs():
             if not self.scratch.resolve().is_relative_to(run):
                 args += ["--tmpfs", str(run)]
