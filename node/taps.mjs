@@ -203,10 +203,10 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
 
 /* When what the page shows of a tap has nothing more to wait for: its own
    request's reply, or with no `request' to go by, all that left since
-   the finger came down. */
+   the finger came down, or was heard of since if when it left is a guess. */
 const restsAt = (t, sent, request) =>
 {
-    const since = sent.filter((r) => request ? r.fits(t) && isAfter(t, r) : r.at >= t.downAt && r.at <= t.shownAt + HOLD_MS);
+    const since = sent.filter((r) => request ? r.fits(t) && isAfter(t, r) : r.at <= t.shownAt + HOLD_MS && r.heardAt >= t.downAt && (!r.proof || r.at >= t.downAt));
     return since.some((r) => r.doneAt === null) || request && !since.length ? Infinity
         : Math.max(t.shownAt, ...since.map((r) => r.doneAt)) + HOLD_MS;
 };
@@ -415,13 +415,22 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
             sent.push(r);
         byReq.set(req, from ?? r);
     };
+    /* As the browser tells of its own, before the body: one whose body is slow
+       has to count beside another of the same times. */
+    const answering = (res) =>
+    {
+        const r = byReq.get(res.request()), { startTime, requestStart, responseStart } = res.request().timing();
+        if (!r || r.reply || r.req !== res.request() || responseStart < 0)
+            return;
+        Object.assign(r, { reply: `${r.asks} ${requestStart} ${responseStart}`, start: startTime });
+        repliesOf(r.reply).heard.push(r);
+    };
     const ended = async (req, error) =>
     {
         const r = byReq.get(req);
         if (!r || req.redirectedTo())
             return;
-        const at = Date.now(), { startTime, requestStart, responseStart } = r.req.timing();
-        const got = error && responseStart < 0 ? null : await req.response().catch(() => null);
+        const at = Date.now(), got = error && r.req.timing().responseStart < 0 ? null : await req.response().catch(() => null);
         /* Chromium calls a reply with no body to read an aborted one. */
         if ([204, 205].includes(got?.status()))
             error = null;
@@ -429,16 +438,12 @@ const run = async (page, { target, count, key, request, answered, delay, pressOf
         /* What it's sent on to is still to be heard of. */
         if (res && res.status() >= 300 && res.status() < 400 && res.status() !== 304)
             return;
-        if (responseStart >= 0 && !r.reply)
-        {
-            Object.assign(r, { reply: `${r.asks} ${requestStart} ${responseStart}`, start: startTime });
-            repliesOf(r.reply).heard.push(r);
-        }
         Object.assign(r, { status: res?.status() ?? null, worker: res?.fromServiceWorker() ?? false,
                            error: error ?? (res ? null : 'no reply'), to: pathOf(req.url()) === pathOf(r.req.url()) ? null : pathOf(req.url()), doneAt: at });
     };
     const heard = {
         request: began,
+        response: answering,
         requestfinished: (req) => ended(req, null),
         requestfailed: (req) => ended(req, req.failure()?.errorText ?? 'failed'),
         crash,
