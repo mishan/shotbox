@@ -68,6 +68,21 @@ def _cookie(display, xauthority):
     return b""
 
 
+def connect(n):
+    """A socket to display :`n`: its file, or where that couldn't be made
+    (WSL mounts the dir read-only), the abstract one X servers have too."""
+    path = f"/tmp/.X11-unix/X{n}"
+    for where in (path, "\0" + path):
+        sock = socket.socket(socket.AF_UNIX)
+        try:
+            sock.connect(where)
+            return sock
+        except OSError as e:
+            sock.close()
+            why = e
+    raise why
+
+
 class Display:
     """A connection to the display in `env`: DISPLAY and XAUTHORITY."""
 
@@ -77,8 +92,7 @@ class Display:
         m = re.fullmatch(r":(\d+)(\.\d+)?", display)
         if not m:
             raise XError(f"can't use DISPLAY={display!r}: only a local :N display")
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.connect(f"/tmp/.X11-unix/X{m.group(1)}")
+        self.sock = connect(m.group(1))
         self.seq = 0
         cookie = _cookie(display, env.get("XAUTHORITY", ""))
         name = b"MIT-MAGIC-COOKIE-1" if cookie else b""
