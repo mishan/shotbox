@@ -16,10 +16,10 @@
 
 import { chromium } from 'playwright';
 
-import { accessible, checks, dress, film, frames, gif, launch, layout, mutated, pageErrors,
-         sealed, serve, steady, sweep, until } from 'shotbox';
-import type { Checks, Dressing, Finding, GifOptions, Launched, Layout, Recorder, Reel,
-              Seal, Sweep } from 'shotbox';
+import { accessible, beforeAfter, checks, dress, film, frames, gif, launch, layout, mutated, pageErrors,
+         sealed, serve, shoot, steady, sweep, until } from 'shotbox';
+import type { BeforeAfter, Checks, Dressing, Finding, GifOptions, Launched, Layout, Recorder, Reel,
+              Seal, Shoot, Sweep } from 'shotbox';
 import { serve as serveToo } from 'shotbox/serve';
 import { accessible as accessibleToo } from 'shotbox/a11y';
 import { checks as checksToo } from 'shotbox/check';
@@ -33,9 +33,11 @@ import { layout as layoutToo } from 'shotbox/layout';
 import { mutated as mutatedToo } from 'shotbox/mutate';
 import { sealed as sealedToo } from 'shotbox/sealed';
 import { sweep as sweepToo } from 'shotbox/sweep';
+import { shoot as shootToo } from 'shotbox/shoot';
+import { beforeAfter as beforeAfterToo } from 'shotbox/before-after';
 
 void [serveToo, accessibleToo, checksToo, dressToo, pageErrorsToo, filmToo, framesToo, gifToo,
-      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo];
+      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo, shootToo, beforeAfterToo];
 
 const t: Checks = checks(process.stderr);
 const held: boolean = t.check(1 + 1 === 2, 'arithmetic');
@@ -69,6 +71,11 @@ await layout(page.mainFrame());
 const swept: Sweep = await sweep(context, [{ name: 'home', url: '/', open: (p, view) => p.click(`#w${view.width}`) }],
                                  { widths: [320], themes: ['dark'], textSizes: [200], groups: { photo: 'img' }, known: 'k.json' });
 
+const shot: Shoot = await shoot(context, [{ name: 'home', url: '/', mask: [{ selector: 'time', reason: 'now' }] }],
+                                { out: 'before', textSizes: [100, 200], time: null });
+const compared: BeforeAfter = await beforeAfter(browser, 'before', 'after', { out: 'page', title: 't', versions: ['a', 'b'], date: 'today' });
+const place: number | undefined = compared.changed[0]?.places[0]?.after.y;
+
 const options: GifOptions = { width: 840, fps: 8, from: reel.from, colors: 64,
                               dither: 'none' };
 const out: string = await gif(await reel.end(), 'demo.gif', options);
@@ -94,13 +101,15 @@ await browser.close();
 await seal.close();
 site.close();
 
-void [swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
+void [shot.failed, place, swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
 process.exitCode = t.done();
 
 /* And what it should refuse. */
 
 // @ts-expect-error: the palette is a number of colors
 void gif('a.webm', 'a.gif', { colors: '64' });
+// @ts-expect-error: a mask says why
+void shoot(context, [], { out: 'a', mask: [{ selector: '.a' }] });
 // @ts-expect-error: an ignore says why
 void layout(page, { ignore: [{ selector: '.a', kind: 'cut' }] });
 // @ts-expect-error: film() takes a page, not a context

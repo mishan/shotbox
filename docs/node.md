@@ -5,7 +5,8 @@ pieces several projects had copied between them:
 
 ```js
 import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
-         dress, film, frames, steady, accessible, mutated, sweep } from 'shotbox';
+         dress, film, frames, steady, accessible, mutated, sweep,
+         shoot, beforeAfter } from 'shotbox';
 ```
 
 - `serve(dir, port = 0)`: a static server on localhost that serves ES
@@ -21,6 +22,9 @@ import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
   page as it stands: [Layout](#layout).
 - `sweep(context, pages, options)`: that for every page at every width, theme
   and text size, against the last release's list: [Sweep](#sweep).
+- `shoot(context, pages, options)` and `beforeAfter(browser, before, after,
+  options)`: one HTML page of what a change did to every screen:
+  [Before and after](#before-and-after).
 - `launch(cmd, args)`: a program in its own process group, with `kill()`
   that reaches its children and `why()` that says how it ended and what it
   printed. `until(test, ms)` polls.
@@ -204,6 +208,61 @@ without `save`, it throws.
 
 `out` gets `report.txt`, `report.json` and `crops`, a picture of each fault
 no bigger than 480 by 320. `notes` are `layout`'s, and never fail anything.
+
+## Before and after
+
+```js
+const pages = [
+    { name: 'home', url: '/' },
+    { name: 'menu', url: '/', open: (page) => page.click('#menu') },
+];
+const options = { widths: [390, 768, 1280], themes: ['light', 'dark'], textSizes: [100, 200],
+                  mask: [{ selector: '.online', reason: 'who is on just now' }] };
+for (const [out, baseURL] of [['before', oldBuild], ['after', newBuild]])
+{
+    const context = await browser.newContext({ baseURL });
+    console.log((await shoot(context, pages, { ...options, out })).text);
+    await context.close();
+}
+const { text, index } = await beforeAfter(browser, 'before', 'after', {
+    out: 'before-after', title: 'Larger photos in lists',
+    versions: ['main, 1a2b3c4', 'larger-photos, 5d6e7f8'], date: 'January 5, 2026',
+});
+```
+
+`shoot` goes over the pages as `sweep` does and leaves a folder, so the two
+builds needn't run at once, or on one day; on one machine, though, or the
+fonts differ. `beforeAfter` makes `before-after/index.html` of two such
+folders, with its pictures beside it. It asks nothing of the network, so the
+folder can be zipped, or put on any static server.
+
+The page has what couldn't be drawn on both sides at the top, a new page and
+one that's gone among it, then each page that changed, the most changed
+first, cropped to the change. A tap or a swipe flips it in place; there's a
+slider, and side by side on a wide screen. What didn't change is a number
+with the list behind it. How much is the pixels that differ, against one
+screen. Rows that only moved up or down don't count, nor does a color one
+level off, nor, beside another change, a single blank row more or less, which
+is how a browser rounds what moved by a part of a pixel.
+
+**What moves by itself.** For two runs of one build to be the same, the
+page's clock says `time` in each picture (noon on January 1, 2026; `null`
+leaves the clock alone), after a jump of up to a minute, so a message that
+goes away by itself is gone; `Math.random` is seeded, animations are ended,
+videos are at their start and reduced motion is asked for. Lazy pictures are
+loaded, and the page is scrolled to its end and back, but not after `open`. The
+clock is the context's, so give `shoot` a context of its own.
+
+What the server makes up, only you know: `mask`, for all pages or one, with a
+`reason`. It's gray in the pictures, isn't compared, and is listed on the
+page. Mask a box that keeps its size, as what's beside it moves with it. To
+find what needs one, shoot one build twice and join the two. A page that's
+still moving, has pictures that didn't load, or is longer than 16,000 px,
+where it's cut, is said to be.
+
+Pictures are WebP, without loss or at quality 80, whichever is smaller, one
+pixel to a CSS pixel, with no metadata. They show what the page shows: names,
+messages, what's typed in a field.
 
 `npm install --save-dev shotbox`. Its `package.json` is at the top of the
 repository, since npm installs from the top of a git repository and

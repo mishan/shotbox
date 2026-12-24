@@ -5,6 +5,7 @@
  */
 
 export { accessible } from './a11y.mjs';
+export { beforeAfter, type BeforeAfter, type BeforeAfterOptions, type ComparedView, type Place } from './before-after.mjs';
 export { checks, type Checks } from './check.mjs';
 export { dress, type Dressing } from './dress.mjs';
 export { pageErrors } from './errors.mjs';
@@ -16,4 +17,5 @@ export { layout, type Finding, type Ignore, type Kind, type Layout, type LayoutO
 export { mutated } from './mutate.mjs';
 export { sealed, type Seal, type SealOptions } from './sealed.mjs';
 export { serve } from './serve.mjs';
+export { shoot, type Mask, type Shoot, type ShootOptions, type ShootPage, type ShotView } from './shoot.mjs';
 export { sweep, type Fault, type Sweep, type SweepOptions, type SweepPage, type SweepView } from './sweep.mjs';

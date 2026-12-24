@@ -1,0 +1,65 @@
+/*
+ * Copyright (C) 2026 Misha Nasledov <misha@nasledov.com>
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+import type { Browser } from 'playwright';
+
+import type { SweepView } from './sweep.mjs';
+
+export interface Place
+{
+    x: number;
+    width: number;
+    /** Its rows in either picture; a height of 0 where it isn't there. */
+    before: { y: number; height: number };
+    after: { y: number; height: number };
+    pixels: number;
+}
+
+export interface ComparedView extends SweepView
+{
+    /** Why there's no picture: before, after. */
+    failed: [string | null, string | null];
+    /** In `out`. */
+    pictures: [string | null, string | null];
+    pixels: number;
+    /** `pixels` against one screen, the window's width by its height. */
+    share: number;
+    /** The biggest first, 30 at most, and how many more there are. */
+    places: Place[];
+    more: number;
+    notes: { side: 0 | 1; note: string }[];
+}
+
+export interface BeforeAfterOptions
+{
+    /** A folder for the page; `index.html` and `pictures` in it are replaced. */
+    out: string;
+    title?: string;
+    /** What the two are, before and after: a branch, a commit. */
+    versions?: readonly [string, string];
+    /** As it should read. */
+    date?: string;
+}
+
+export interface BeforeAfter
+{
+    /** The most changed first. */
+    changed: ComparedView[];
+    same: ComparedView[];
+    /** Not drawn, or not asked for, on one side or both. */
+    missing: ComparedView[];
+    /** Of all the pictures. */
+    bytes: number;
+    ms: number;
+    /** The page. */
+    index: string;
+    /** All this for a person. */
+    text: string;
+}
+
+/** One HTML page of what changed between two folders from shoot(). */
+export function beforeAfter (browser: Browser, before: string, after: string,
+                             options: BeforeAfterOptions): Promise<BeforeAfter>;
