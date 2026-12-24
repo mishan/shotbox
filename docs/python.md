@@ -36,7 +36,9 @@ with shotbox.Session(size=(1600, 1000), failed="out/chat-failed.png") as s:
   and `until(what,
   test)` for a test of your own; each takes `timeout` (30).
 - Input: `key(*chords, hold=None, state=None)`, `type(text)`, `click(x, y,
-  window=None, button=1, double=False, hold=None, state=None)`, `move`,
+  window=None, button=1, double=False, hold=None, state=None,
+  expect_change=None)` (with `expect_change`, seconds, raising
+  `shotbox.Unchanged` as [`--expect-change`](commands.md#key-type-click-move-scroll-drag-park-and-focus) fails), `move`,
   `scroll(x, y, dy, dx=0, window=None)` (wheel clicks down and right),
   `drag`, `park()`. One X connection, kept. In a session with `gamepads`:
   `pad_press(names, n=1, hold=None, state=None)`, `pad_stick(which, x, y,

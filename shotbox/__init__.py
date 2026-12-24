@@ -5,7 +5,8 @@ wait on, drive and take pictures of. See shotbox/screen.py."""
 __version__ = "0.12.0"
 
 from .mutation import MutationReport, mutate  # noqa: E402
-from .screen import Screen, SessionError, here  # noqa: E402
+from .screen import Screen, SessionError, Unchanged, here  # noqa: E402
 from .session import Session  # noqa: E402
 
-__all__ = ["MutationReport", "Screen", "Session", "SessionError", "here", "mutate", "__version__"]
+__all__ = ["MutationReport", "Screen", "Session", "SessionError", "Unchanged", "here", "mutate",
+           "__version__"]

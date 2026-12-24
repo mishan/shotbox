@@ -40,6 +40,10 @@ class SessionError(RuntimeError):
     pass
 
 
+class Unchanged(SessionError):
+    """A click with expect_change was made, and changed nothing."""
+
+
 def wheel(dy, dx):
     """Refuse a scroll of no clicks either way."""
     if not dy and not dx:
@@ -1344,11 +1348,26 @@ class Screen:
                               "moved to {},{}".format(*said[to]))
         return took
 
-    def click(self, px, py, window=None, button=1, double=False, hold=None, state=None):
+    def click(self, px, py, window=None, button=1, double=False, hold=None, state=None,
+              expect_change=None):
         """Click at X, Y on the screen, or inside `window`. With `hold`,
         keep the button down that many seconds; with `state` "down" or "up",
-        only press it or only let it go (moving there first)."""
+        only press it or only let it go (moving there first). With
+        `expect_change`, seconds, fail with Unchanged if the display, all of
+        it, hasn't begun to look otherwise by then, for 0.3 s on end: than
+        as the pointer came there, a hover or a tooltip. For that it's
+        first to hold still for 1.2 s; if it hasn't in 5, nothing's clicked."""
+        if expect_change is not None and (hold is not None or state):
+            self.fail("expect_change goes with a whole click, not hold or state")
         at = self._at(px, py, window)
+        if expect_change is not None:
+            seen, hovered = set(), None
+            while at != hovered:    # the window may move meanwhile
+                self.xt.move(*at)
+                seen |= self._looks_still()
+                at, hovered = self._at(px, py, window), at
+            self.xt.click(*at, button=button, count=2 if double else 1)
+            return self._looks_new(seen, expect_change, f"clicked {px},{py}")
         if hold is not None:
             self.xt.button(*at, button=button, state="down")
             try:
@@ -1360,6 +1379,48 @@ class Screen:
             self.xt.button(*at, button=button, state=state)
         else:
             self.xt.click(*at, button=button, count=2 if double else 1)
+
+    def _look(self):
+        got = self.backend.fingerprint(self.env)
+        if got is None:
+            self.fail("can't take pictures of the display")
+        return got
+
+    def _looks_still(self, seconds=1.2, timeout=5):
+        """Every look the display has until it's had one for `seconds`: longer
+        than a caret blinks, a clock ticks or a tooltip takes to come up."""
+        seen, last, since = set(), None, 0
+
+        def still():
+            nonlocal last, since
+            look = self._look()
+            if look != last:
+                last, since = look, time.monotonic()
+                seen.add(look)
+            return time.monotonic() - since >= seconds
+        self.until(f"the display to hold still for {seconds:g}s, so a change can be told "
+                   "(nothing was clicked)", still, timeout)
+        return seen
+
+    def _looks_new(self, seen, seconds, did, lasting=0.3):
+        """Wait for the display to have none of the looks `seen` for
+        `lasting`, from `seconds` from now at the latest."""
+        end, since = time.monotonic() + seconds, None
+        while True:
+            now = time.monotonic()
+            if self._look() in seen:
+                since = None
+                if now > end:
+                    break
+            else:
+                since = since or now
+                if now - since >= lasting:
+                    return
+            time.sleep(0.02)
+        try:
+            self.fail(f"{did}, and no change on the screen lasted in {seconds:g}s")
+        except SessionError as e:
+            raise Unchanged(str(e)) from None
 
     def scroll(self, px, py, dy, dx=0, window=None):
         """Turn the mouse wheel at X, Y on the screen, or inside `window`:

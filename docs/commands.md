@@ -273,6 +273,19 @@ saying `the session's keyboard and pointer have gone`. One that gives up
 on a server too busy to answer in 30 seconds may still have its key
 pressed or its pointer moved, late, once the server gets to it.
 
+`shotbox click X Y --expect-change [SECS]` fails if the click changes
+nothing on the screen: one made before a page is ready for it, say, which
+a script would otherwise wait on forever. It hovers there until the
+screen has held still for 1.2 s, then clicks, and passes once the screen
+has looked, for 0.3 s on end, as it never did while hovering. If no such
+change begins within SECS (5), it exits 1. It exits 2, with nothing
+clicked, if the screen doesn't hold still within 5 s (a clock, a video),
+and for any other error. All of the screen counts, with `--window` too,
+as a menu can be a window of its own. It says that something changed, not
+that the right thing did: a click that does nothing but take the focus
+from a field, or a tooltip away that was up before the command began,
+passes. `wait node` and `wait window` say what came of it.
+
 ## Holding keys and buttons
 
 Keys and buttons can be held, for games and for anything that reacts to
