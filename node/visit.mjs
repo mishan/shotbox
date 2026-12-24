@@ -14,9 +14,28 @@ import { stripVTControlCharacters } from 'node:util';
 /* How long what's moving gets to stop. */
 const STILL_MS = 3000;
 
+/* How long a page gets to answer: one whose script never ends never does. */
+const ANSWER_MS = 30000;
+/* The caller's own steps, each with a limit of its own. */
+const OPEN_MS = 120000;
+
+export const within = async (answer, ms = ANSWER_MS) =>
+{
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`the page didn't answer in ${ms / 1000} s`)), ms); });
+    try
+    {
+        return await Promise.race([answer, late]);
+    }
+    finally
+    {
+        clearTimeout(timer);
+    }
+};
+
 export const each = (list, key) => [...new Set(list.map(key))];
 
-export const settle = (page) => page.evaluate(async (most) =>
+export const settle = (page) => within(page.evaluate(async (most) =>
 {
     const late = new Promise((ok) => setTimeout(ok, most));
 
@@ -25,7 +44,7 @@ export const settle = (page) => page.evaluate(async (most) =>
     const ends = document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity);
 
     await Promise.race([late, Promise.all([document.fonts.ready, ...ends.map((a) => a.finished.catch(() => {}))])]);
-}, STILL_MS);
+}, STILL_MS));
 
 /* Refuses, as `who', what can't work. `lists' may not be empty: nothing
    looked at would be nothing wrong, and saved as that. */
@@ -56,7 +75,7 @@ export const tabs = (textSizes, ready = async () => {}) =>
         {
             if (!open.has(context))
             {
-                const page = await context.newPage();
+                const page = await within(context.newPage());
                 try
                 {
                     const more = await ready(page);
@@ -70,7 +89,14 @@ export const tabs = (textSizes, ready = async () => {}) =>
             }
             return open.get(context);
         },
-        close: () => Promise.all([...open.values()].map(({ page }) => page.close())),
+        /* So that the next asked for is a new one: this one's page may be stuck. */
+        async drop (context)
+        {
+            const tab = open.get(context);
+            open.delete(context);
+            await within(tab?.page.close()).catch(() => {});
+        },
+        close: () => Promise.all([...open.values()].map(({ page }) => within(page.close()))),
     };
 };
 
@@ -84,10 +110,10 @@ export const load = async ({ page, chrome }, p, view, height, quiet = null) =>
 {
     const { width, theme, textSize } = view;
 
-    await page.setViewportSize({ width, height });
-    await page.emulateMedia({ colorScheme: theme });
+    await within(page.setViewportSize({ width, height }));
+    await within(page.emulateMedia({ colorScheme: theme }));
     if (chrome)
-        await chrome.send('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * textSize / 100), fixed: Math.round(13 * textSize / 100) } });
+        await within(chrome.send('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * textSize / 100), fixed: Math.round(13 * textSize / 100) } }));
 
     /* From elsewhere, or an address with a # in it wouldn't load again. */
     await page.goto('about:blank');
@@ -113,7 +139,7 @@ export const load = async ({ page, chrome }, p, view, height, quiet = null) =>
     arrived();
     if (p.open)
     {
-        await p.open(page, view);
+        await within(p.open(page, view), OPEN_MS);
         await settle(page);
     }
     /* Where a page goes as it's opened is its own affair. */

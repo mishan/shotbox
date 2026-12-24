@@ -55,7 +55,7 @@ after(async () =>
    time, or what to answer instead. */
 const run = async (site, options = {}, names = Object.keys(site), more = {}) =>
 {
-    const context = await browser.newContext({ baseURL: 'http://site.test' }), out = options.out ?? path.join(dir, `run-${++runs}`);
+    const context = await browser.newContext({ baseURL: 'https://site.test' }), out = options.out ?? path.join(dir, `run-${++runs}`);
 
     try
     {
@@ -75,11 +75,30 @@ const run = async (site, options = {}, names = Object.keys(site), more = {}) =>
         await context.close();
     }
 };
+/* The same, a few pages at a time and each few in a context of its own, as one
+   run: a view is mostly waiting. */
+const spread = async (site, options, names, more) =>
+{
+    const few = await Promise.all(Array.from({ length: Math.ceil(names.length / 3) }, (_, n) => run(site, options, names.slice(3 * n, 3 * n + 3), more)));
+    const out = path.join(dir, `run-${++runs}`), views = [];
+    await fs.mkdir(path.join(out, 'pictures'), { recursive: true });
+    const lists = await Promise.all(few.map(async (r) => JSON.parse(await fs.readFile(path.join(r.out, 'views.json'), 'utf8'))));
+    for (const [n, list] of lists.entries())
+        for (const v of list.views)
+        {
+            const file = v.file && `pictures/${views.length}.png`;
+            if (file)
+                await fs.rename(path.join(few[n].out, v.file), path.join(out, file));
+            views.push({ ...v, file });
+        }
+    await fs.writeFile(path.join(out, 'views.json'), JSON.stringify({ ...lists[0], views }));
+    return { out, views };
+};
 const join = (a, b, options = {}) => beforeAfter(browser, a.out, b.out, { out: path.join(dir, `page-${++runs}`), ...options });
 const both = async (was, is, options = {}, more = {}) =>
 {
     const names = [...new Set([...Object.keys(is), ...Object.keys(was)])];
-    return join(await run(was, options, names, more), await run(is, options, names, more), more.join);
+    return join(...await Promise.all([was, is].map((site) => run(site, options, names, more))), more.join);
 };
 const words = (n, from = 0) => Array.from({ length: n }, (_, i) => `<p>Line ${from + i} of ${(from + i) * 7919}</p>`).join('');
 const photo = (n) => `<i style="display:block;width:${n}px;height:${n}px;background:teal"></i>`;
@@ -229,16 +248,16 @@ test('before-after: two runs of one build have no changes, however slow its serv
         await new Promise((ok) => setTimeout(ok, [20, 350, 120][n++ % 3]));
         return typeof it === 'function' ? it() : it;
     }]));
-    const go = (o, m) => run(slowly({ ...site, picture: { contentType: 'text/plain', body: 'here' } }), o, pages, m);
+    const go = (o, m) => spread(slowly({ ...site, picture: { contentType: 'text/plain', body: 'here' } }), o, pages, m);
 
     const options = { themes: ['light', 'dark'], mask: [{ selector: '.who', reason: 'who is on' }] };
-    const { same, text } = await join(await go(options, more), await go(options, more));
+    const { same, text } = await join(...await Promise.all([go(options, more), go(options, more)]));
     assert.equal(same.length, pages.length * 2, text);
 
     /* They do differ, left alone. */
-    const loose = await join(await go({ time: null }, { film: more.film }), await go({ time: null }, { film: more.film }));
+    const loose = await join(...await Promise.all([go({ time: null }, { film: more.film }), go({ time: null }, { film: more.film })]));
     assert.deepEqual([...new Set(loose.changed.map((v) => v.page))].sort(), ['clock', 'server']);
-    assert.deepEqual([...new Set(loose.doubted.map((v) => v.page))], ['clock']);
+    assert.deepEqual([...new Set(loose.doubted.map((v) => v.page))].sort(), ['clock', 'server']);
 });
 
 /* Each thing that can't be known, on a page that looks the same in both runs:
@@ -278,7 +297,7 @@ test('before-after: whatever can\'t be known of a page is told, and isn\'t calle
     const names = ['fine', ...Object.keys(DOUBTS)], more = Object.fromEntries(Object.entries(DOUBTS).map(([k, [, , m]]) => [k, m]));
     const site = (side) => ({ fine: words(3), never: () => new Promise(() => {}), cut: 'cut', ...Object.fromEntries(Object.entries(DOUBTS).map(([k, d]) => [k, d[side] ?? d[0]])) });
     const mask = [{ selector: '.who', reason: 'who is on' }];
-    const result = await join(await run(site(0), { mask }, names, more), await run(site(1), { mask }, names, more));
+    const result = await join(await spread(site(0), { mask }, names, more), await spread(site(1), { mask }, names, more));
 
     assert.deepEqual(result.same.map((v) => v.page), ['fine'], result.text);
     assert.deepEqual([result.changed.map((v) => v.page).filter((name) => name !== 'moving'), result.missing], [[], []], result.text);
@@ -297,9 +316,12 @@ test('before-after: whatever can\'t be known of a page is told, and isn\'t calle
 });
 
 /* Pages that aren't the same in both runs once they're finished, and look it
-   until then: the page by its run, its options, and the doubt that says so, or
-   none where it's to be waited for and told as a change. */
+   until then: the page by its run, its options, and the doubt that says so if it
+   isn't waited for and told as a change. */
 const write = (side) => `document.querySelector('p').textContent = 'Here in ${side}'`;
+const near = (on, off) => (side) => `<div style="height:1500px"></div><h2>Sale in ${side}</h2><div style="height:1500px"></div>
+    <script>const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { if (e.isIntersecting) { ${on} } else { ${off} } }).observe(h)</script>`;
+const IN_VIEW = 'shown only while in view: h2', TWICE = /not the same twice in one run: /, STUCK = /^(the page didn't answer in 30 s|Timeout 30000ms exceeded\.)$/;
 const UNFINISHED = {
     'told by what comes after a refusal': [(side) => `<p>Loading</p><script>fetch('/api/me').then(() => { ${write(side)}; })</script>`, {}, null],
     'busy in a box that scrolls': [() => '<div class="feed" aria-busy="true" style="height:50px;overflow:auto"><p style="height:90px">Loading</p></div>', {}, 'it says it is still loading div.feed'],
@@ -313,20 +335,37 @@ const UNFINISHED = {
         { open: (page) => page.evaluate(() => scrollTo(980, 0)), mask: [{ selector: '.ad', reason: 'an ad' }] }, 'only what shows was compared of a frame'],
     'a picture that never comes': ['<p>Here</p><img src="/never" alt="">', {}, 'still waiting for /never'],
     'a frame that never comes': ['<p>Here</p><iframe src="/never"></iframe>', {}, 'still waiting for /never'],
+    'faded out but in view': [near('h.style.opacity = 1', 'h.style.opacity = 0'), {}, IN_VIEW],
+    'hidden but in view': [near('h.style.visibility = ""', 'h.style.visibility = "hidden"'), {}, IN_VIEW],
+    'hidden a while after': [near('h.style.opacity = 1', 'setTimeout(() => { h.style.opacity = 0; }, 400)'), {}, IN_VIEW],
+    'there only in view': [(side) => `<div style="height:1500px"></div><section style="height:200px"></section><div style="height:1500px"></div>
+        <script>const at = document.querySelector('section'); new IntersectionObserver(([e]) => { at.innerHTML = e.isIntersecting ? '<h2>Sale in ${side}</h2>' : ''; }).observe(at)</script>`, {}, IN_VIEW],
+    'told by a service worker': [(side) => `<p>Loading</p><script>navigator.serviceWorker.onmessage = () => { ${write(side)}; }; navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((r) => r.active.postMessage(0))</script>`, {}, TWICE],
+    'a task put off': [(side) => `<p>Loading</p><script>scheduler.postTask(() => { ${write(side)}; }, { delay: 3000 })</script>`, {}, TWICE],
+    'a worker\'s timer': [(side) => `<p>Loading</p><script>new Worker(URL.createObjectURL(new Blob(['setTimeout(() => postMessage(0), 3000)']))).onmessage = () => { ${write(side)}; }</script>`, {}, TWICE],
+    'timers set out of turn': [(side) => `<p>Loading</p><script>setTimeout(() => { ${write(side)}; }, 8000); setTimeout(() => { document.querySelector('p').textContent = 'Wait'; }, 4000)</script>`, {}, null],
+    'timers out of turn, and a slow picture': [(side) => `<p>Loading</p><img src="/slow" alt=""><script>setTimeout(() => { ${write(side)}; }, 8000); setTimeout(() => { document.querySelector('p').textContent = 'Wait'; }, 4000)</script>`, {}, null],
+    'stuck in a timer': [(side) => `<p>${side}</p><script>setTimeout(() => { for (;;) {} }, 58000)</script>`, {}, STUCK],
+    'stuck as it loads': [(side) => `<p>${side}</p><script>for (;;) {}</script>`, {}, STUCK],
 };
 
 test('before-after: a page that isn\'t finished is never the same, whatever else about it is taken', { skip: why }, async () =>
 {
     const table = [...Object.entries(UNFINISHED), ...Object.entries(DOUBTS).map(([name, [was, is, more, how]]) => [name, [(side) => side === 'two' ? is ?? was : was, more, how]])];
-    const pages = { fine: words(1), never: () => new Promise(() => {}), cut: 'cut', 'api/me': async () => { await new Promise((ok) => setTimeout(ok, 3000)); return { status: 401, body: '' }; } };
+    const pages = { fine: words(1), never: () => new Promise(() => {}), cut: 'cut', 'api/me': async () => { await new Promise((ok) => setTimeout(ok, 3000)); return { status: 401, body: '' }; },
+        slow: async () => { await new Promise((ok) => setTimeout(ok, 2500)); return { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }; },
+        'sw.js': { contentType: 'text/javascript', body: 'onmessage = (e) => e.waitUntil(fetch("/slow").then(() => e.source.postMessage(0)))' } };
     const mask = [{ selector: '.who', reason: 'who is on' }], wrong = [];
     const go = async ([name, [page, more, about]], accept) =>
     {
-        const [a, b] = await Promise.all(['one', 'two'].map((side) => run({ ...pages, [name]: typeof page === 'string' ? page : page(side) }, { mask, accept }, [name], { [name]: more })));
+        const [a, b] = await Promise.all(['one', 'two'].map((side) => run({ ...pages, [name]: typeof page === 'string' ? page : page(side) }, { mask, accept }, about === STUCK ? [name, 'fine'] : [name], { [name]: more })));
+        const stuck = about === STUCK;
         const result = await join(a, b), lines = [...new Set([...a.views, ...b.views].flatMap((v) => v.doubts))];
         const mine = (line) => about && (typeof about === 'string' ? line === about : about.test(`${name}: ${line}`));
-        const told = !about ? result.changed.length : result.doubted.some((v) => v.doubts.some(({ doubt }) => mine(doubt)));
-        if (result.same.length || result.missing.length || !told)
+        const told = stuck ? result.missing.some((v) => v.failed.every((how) => STUCK.test(how)))
+            : result.changed.length || result.doubted.some((v) => v.doubts.some(({ doubt }) => mine(doubt)));
+        /* What's drawn after one that's stuck is drawn in a tab of its own. */
+        if (`${result.same.map((v) => v.page)}` !== (stuck ? 'fine' : '') || result.missing.length !== +stuck || !told)
             wrong.push(`${name}, with ${accept.map((d) => d.doubt)}: ${result.text}`);
         return { others: lines.filter((line) => !mine(line)), own: lines.filter(mine) };
     };
@@ -348,12 +387,12 @@ test('before-after: a page that isn\'t finished is never the same, whatever else
 
 test('before-after: a doubt the caller takes is listed with why, and nothing waits for it', { skip: why }, async () =>
 {
-    const accept = [{ doubt: 'still waiting for /never', reason: 'news <as> it comes' }, { doubt: /compared of main#list\b/g, reason: 'the list has pages of its own' }, { doubt: 'nav', reason: 'no longer' }];
-    const site = { a: `<script>fetch("/never")</script>${shell}${words(60)}</main>`, b: '<script>fetch("/never"); undefined.name</script>', never: () => new Promise(() => {}) };
-    const first = await run(site, { accept }, ['a', 'b']), result = await join(first, await run(site, { accept }, ['a', 'b']));
+    const accept = [{ doubt: 'still waiting for /never', reason: 'news <as> it comes' }, { doubt: /compared of main#list\b/g, reason: 'the list has pages of its own' }, { doubt: 'nav', reason: 'no longer' }, { doubt: /for \/news/, reason: 'waited for all the same' }];
+    const site = { a: `<script>fetch("/never")</script>${shell}${words(60)}</main>`, b: '<script>fetch("/never"); undefined.name</script>', c: '<script>fetch("/news")</script>', never: () => new Promise(() => {}), news: () => new Promise(() => {}) };
+    const [first, second] = await Promise.all([0, 1].map(() => run(site, { accept }, ['a', 'b', 'c']))), result = await join(first, second);
 
-    assert.ok(first.ms < 5000, `${first.ms} ms`);
-    assert.deepEqual([result.same.map((v) => v.page), result.doubted.map((v) => [v.page, v.doubts.length])], [['a'], [['b', 1]]], result.text);
+    assert.deepEqual(first.views.map((v) => v.doubts.filter((d) => d.startsWith('still busy'))), [[], [], ['still busy with the network after 5 s']]);
+    assert.deepEqual([result.same.map((v) => v.page), result.doubted.map((v) => [v.page, v.doubts.length])], [['a'], [['b', 1], ['c', 1]]], result.text);
     await opened(result, {}, async (page) =>
     {
         const last = await page.locator('main > details').last().innerText();
@@ -383,11 +422,15 @@ test('shoot: draws what comes with a scroll, and what was opened as it is', { sk
     const far = '<div style="height:14000px"></div><img loading="lazy" src="/red" alt="" width="50" height="50">', late = '<p>Wait</p><script>fetch("/red").then(() => { document.querySelector("p").textContent = "Here"; })</script>';
     const red = () => new Promise((ok) => setTimeout(() => ok({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><circle r="50" fill="red"/></svg>' }), 450));
     const calm = '<p>Here</p><script>if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.querySelector("p").style.background = "red"</script>';
-    const site = { reveal, menu, far, late, calm, red }, more = { menu: { open: (page) => page.click('button') }, far: { open: async () => {} } };
-    const { out, views } = await run(site, {}, ['reveal', 'menu', 'far', 'late', 'calm'], more);
-    const plain = await run({ reveal: reveal.replace('"red"', '""'), menu: menu.replace('background:red', ''), far: far.replace('src="/red"', ''), late: '<p>Here</p>', calm: '<p>Here</p>' }, {}, ['reveal', 'menu', 'far', 'late', 'calm'], more);
+    /* What stays once it has come, a way back up that only follows the window,
+       and a picture's place taken by the picture. */
+    const once = `${near('h.style.opacity = 1', 'h.style.opacity ||= 0')('one')}<button style="position:fixed;bottom:0;visibility:hidden">Up</button>
+        <h3>Wait</h3><script>addEventListener('scroll', () => { document.querySelector('button').style.visibility = scrollY ? 'visible' : 'hidden'; if (!scrollY) document.querySelector('h3')?.replaceWith('Here'); })</script>`;
+    const site = { reveal, menu, far, late, calm, once, red }, more = { menu: { open: (page) => page.click('button') }, far: { open: async () => {} } };
+    const { out, views } = await spread(site, {}, ['reveal', 'menu', 'far', 'late', 'calm', 'once'], more);
+    const plain = await spread({ once, reveal: reveal.replace('"red"', '""'), menu: menu.replace('background:red', ''), far: far.replace('src="/red"', ''), late: '<p>Here</p>', calm: '<p>Here</p>' }, {}, ['reveal', 'menu', 'far', 'late', 'calm', 'once'], more);
 
-    assert.deepEqual(views.map((v) => [v.failed, ...v.doubts]), [[null], [null], [null], [null], [null]]);
+    assert.deepEqual(views.map((v) => [v.failed, ...v.doubts]), [[null], [null], [null], [null], [null], [null]]);
     assert.deepEqual((await join({ out }, plain)).changed.map((v) => v.page).sort(), ['calm', 'far', 'menu', 'reveal']);
 });
 

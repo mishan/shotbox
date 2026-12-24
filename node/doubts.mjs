@@ -28,7 +28,7 @@ const WAITING = 'still waiting for';
 export const network = (page, accept) =>
 {
     const out = new Map(), failed = new Map(), errors = new Set();
-    let during = null, last = 0, left = MOST_MS, asked = new Set();
+    let during = null, last = 0, left = MOST_MS, asked = new Set(), spent = false;
     const name = (url) =>
     {
         const at = URL.canParse(url) ? new URL(url) : null, here = URL.canParse(page.url()) ? new URL(page.url()) : null;
@@ -80,6 +80,7 @@ export const network = (page, accept) =>
                     failed.set(name(url), 'no picture');
             return [
                 ...[...during, ...seen.filter(([kind]) => kind === 'not loaded').map(([, url]) => name(url))].map((what) => [WAITING, what]),
+                ...spent ? [['still busy with the network', `after ${MOST_MS / 1000} s`]] : [],
                 ...[...failed].map(([what, how]) => ['failed:', `${what} (${how})`]),
                 ...[...errors].map((what) => ['an error in its script:', what]),
                 ...seen.filter(([kind]) => !/^(failed|not loaded)$/.test(kind)),
@@ -87,18 +88,22 @@ export const network = (page, accept) =>
         },
         clear ()
         {
-            [out, failed, errors].forEach((s) => s.clear());
+            [out, failed, errors, asked].forEach((s) => s.clear());
             during = null;
             left = MOST_MS;
+            spent = false;
         },
         /* Until nothing's asked for, or for so long. */
         async quiet (still = QUIET_MS)
         {
             const start = Date.now(), done = () => [...out.values()].every(known) && Date.now() - last >= still;
             last = start;
-            while (!done() && Date.now() - start < left)
+            while (!done() && Date.now() - start < left + still)
                 await new Promise((ok) => setTimeout(ok, 25));
-            left -= Date.now() - start;
+            /* What comes after isn't waited for, even if it's asked for later. */
+            spent ||= !done();
+            /* To see that it's still is no wait. */
+            left -= Math.max(0, Date.now() - start - still);
         },
         /* What's been asked for since the last call. */
         asked ()
@@ -115,8 +120,9 @@ export const network = (page, accept) =>
 };
 
 /* In a page or a frame: what's in it that its picture doesn't show, or shows
-   unfinished. `masks' are boxes that aren't looked at. */
-export const inspect = async ({ masks, inner }) =>
+   unfinished. `masks' are boxes that aren't looked at, and `seen' is what wake()
+   saw. */
+export const inspect = async ({ masks, inner, seen = new Map() }) =>
 {
     const found = [], all = [];
     const walk = (root) =>
@@ -129,6 +135,7 @@ export const inspect = async ({ masks, inner }) =>
         }
     };
     const name = (e) => `${e.localName}${e.id && `#${e.id}`}${[...e.classList].slice(0, 2).map((c) => `.${c}`).join('')}`;
+    const masked = (x, y, r) => masks.some((m) => m.x <= x && m.y <= y && m.x + m.width >= x + r.width && m.y + m.height >= y + r.height);
     walk(document);
 
     /* A page is drawn whole, a frame as big as it is. */
@@ -141,7 +148,7 @@ export const inspect = async ({ masks, inner }) =>
     {
         const r = e.getBoundingClientRect(), x = r.left + scrollX, y = r.top + scrollY;
         if (!r.width || !r.height || !e.checkVisibility({ visibilityProperty: true })
-            || masks.some((m) => m.x <= x && m.y <= y && m.x + m.width >= x + r.width && m.y + m.height >= y + r.height))
+            || masked(x, y, r))
             continue;
         const { overflowX, overflowY } = getComputedStyle(e), scrolls = /auto|scroll/;
         /* A body's own scrolling is its page's, unless <html> has some. */
@@ -158,6 +165,17 @@ export const inspect = async ({ masks, inner }) =>
                 found.push(['failed', e.currentSrc || e.src]);
         }
     }
+
+    /* What went as it was left, with nothing in its place: a list that has
+       only the rows near the window, or a part that fades out again. */
+    const shows = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const spots = seen.size ? all.filter((e) => (e.matches('img, svg, canvas, video') || [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) && shows(e))
+        .map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height })) : [];
+    for (const [e, { x, y, width, height, text }] of seen)
+        if (e.isConnected ? !shows(e) && !(seen.has(e.parentElement) && !shows(e.parentElement))
+            : text && !spots.some((s) => s.x < x + width && s.x + s.width > x && s.y < y + height && s.y + s.height > y))
+            if (!masked(x, y, { width, height }))
+                found.push(['shown only while in view:', name(e)]);
     return found;
 };
 

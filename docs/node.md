@@ -255,7 +255,15 @@ These are doubts:
 
 - something it asked for hadn't come by the picture (after 5 s of waiting in
   all), or failed: a call, a script, a style, a font, a picture; an error in
-  a script; an element with `aria-busy`; what's still moving;
+  a script; an element with `aria-busy`; what's still moving; a wait that ran
+  out;
+- something that came out another way the second time. Each view is looked at
+  twice, 3 s longer the second time, so `open` is done twice too. What the
+  server makes up, and what's told only on a first visit, need a `mask` or a
+  context that has been there;
+- something that shows only while it's near the window, such as a list with
+  only the rows in sight or a part that fades out again: give it a page whose
+  `open` scrolls to it;
 - a box, a frame or a row that scrolls, since only what shows of it is in the
   picture: to see the rest, add a page whose `open` scrolls it. So is a page
   over 16,000 px, which is cut there;
@@ -269,8 +277,9 @@ comes' }]`. A string is the whole of one doubt, just as a line of `shoot`'s
 that whole line, its kind too (`failed: /api/me (401)`), so one with an
 address alone takes whatever is said of it. A stream or a long poll whose
 `still waiting for` line is taken as a string isn't waited for; anything else
-is, for up to 5 s a view. A picture taken so may be what the page waits for to
-be loaded.
+is, for up to 5 s each time the page is looked at. The address is without its
+query, so taking `/api` lets every call to it be, whatever it asks for. A
+picture taken so may be what the page waits for to be loaded.
 
 It can't tell:
 
@@ -279,26 +288,34 @@ It can't tell:
   takes both runs to the same wrong one;
 - a request that was aborted, as by the page's own `AbortSignal.timeout`;
 - a socket's news still to come, or a timer set for later than `time`;
+- what a worker, IndexedDB or a task put off by `scheduler` does by a clock of
+  its own, if it comes later than both looks: some 4 s after the page does;
+- lazy pictures a script loads as they come near, on a page with an `open`, as
+  that isn't scrolled;
 - two runs against one build by mistake.
 
 Runs with another `time`, `height`, `accept` or browser, or the same folder
 twice, are refused.
 
 **What moves by itself.** The page's clock starts a minute before `time` (noon
-on January 1, 2026) as it loads, and is put on to `time`, its timers going
-off, and stopped for the picture; `null` leaves it alone. So a clock says the
-same in each run, and a message that goes away by itself is gone, but a time
-written as the page loads, or what `setInterval` counts, can differ by as long
-as the server took. `Math.random` is seeded, animations (CSS and SVG) are
-held, videos are at their start and reduced motion is asked for. Lazy pictures
-are loaded, and the page is scrolled to its end and back, but not after
-`open`. The clock is the context's, so give `shoot` a context of its own.
+on January 1, 2026) as it loads, and is put on to `time`, its timers going off
+in their turn, and stopped for the picture; `null` leaves it alone. So a clock
+says the same in each run, and a message that goes away by itself is gone, but
+a time written as the page loads, or what `setInterval` counts, can differ by
+as long as the server took. `Math.random` is seeded, animations (CSS and SVG)
+are held, videos are at their start and reduced motion is asked for. Lazy
+pictures are loaded, and the page is scrolled to its end and back, but not
+after `open`. The clock is the context's, so give `shoot` a context of its
+own. On a page whose timers go off all the time, such as a game, those due
+within a second of each other may go off together. A page that doesn't answer
+in 30 s is told as not drawn. A view takes about 6 s, mostly waiting.
 
 What the server makes up, what counts as it loads and an animated GIF are for
-`mask`, for all pages or one, with a `reason`. It's gray in the pictures, isn't
-compared, nor 2 px round it, and is listed on the page. Mask a box that keeps
-its size, as what's beside it moves with it. To find what needs one, shoot one
-build twice and join the two.
+`mask`, for all pages or one, with a `reason`. It's gray in the pictures,
+isn't compared, nor 2 px round it, and is listed on the page. Mask a box that
+keeps its size, as what's beside it moves with it. What's `not the same twice
+in one run` needs one; to find the rest, shoot one build twice and join the
+two.
 
 Pictures are WebP, without loss or at quality 80, whichever is smaller, one
 pixel to a CSS pixel, with no metadata. They show what the page shows: names,

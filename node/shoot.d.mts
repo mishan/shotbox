@@ -61,7 +61,8 @@ export interface ShotView extends SweepView
     cut: boolean;
     masks: (Mask & { boxes: { x: number; y: number; width: number; height: number }[] })[];
     /** Why the picture may not be of the whole page, finished: something still
-        asked for or failed, a box that scrolls, still moving, cut short. */
+        asked for or failed, a box that scrolls, still moving, cut short,
+        another picture the second time. */
     doubts: string[];
     /** Those of `accept` that were of use here. */
     accepted: string[];
@@ -79,6 +80,7 @@ export interface Shoot
 }
 
 /** A picture of each page at each width, theme and text size, for
-    beforeAfter(). It sets the context's clock, so give it one of its own. */
+    beforeAfter(). Each view is looked at twice, so `open` is done twice. It
+    sets the context's clock, so give it one of its own. */
 export function shoot (context: BrowserContext, pages: readonly ShootPage[],
                        options: ShootOptions): Promise<Shoot>;
