@@ -17,6 +17,9 @@
 
 ### Added
 
+- `click X Y --expect-change [SECS]` fails if the click changes nothing on
+  the screen within SECS (5). `click(expect_change=SECS)` in Python, which
+  raises `Unchanged`, and in `play` scripts.
 - `shotbox check --window RE -- COMMAND` says in one report what `a11y
   lint`, `a11y contrast` and `a11y tabwalk --visible` find wrong in a
   program's window, or with no COMMAND, in one of the session it's run
