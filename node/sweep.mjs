@@ -101,9 +101,23 @@ const collect = (list, key) =>
 };
 const each = (list, key) => [...new Set(list.map(key))];
 
-/* The two pages in a difference's line, each before what it measures. */
-const differing = (key) => key.replace(/^.*: (size|height|text size|gap): /, '')
-    .split(/(?<= -?\d+), /).map((s) => s.replace(/ -?\d+( x \d+)?$/, ''));
+/* The pages a line of the saved list is about, by the names there are, since
+   a name may have anything in it. */
+const about = (key, names) =>
+{
+    const pair = /^differs: .*: (?:size|height|text size|gap): (.*)$/.exec(key)?.[1];
+    if (!pair)
+        return names.filter((n) => key.startsWith(`${n}: `)).sort((a, b) => b.length - a.length).slice(0, 1);
+    for (const n of names)
+    {
+        const rest = pair.startsWith(`${n} `) && /^-?\d+(?: x \d+)?, (.*) -?\d+(?: x \d+)?$/.exec(pair.slice(n.length + 1));
+        /* `48 x 48' could be a name and 48 too. */
+        const other = rest && names.find((m) => m === rest[1].replace(/ -?\d+ x$/, ''));
+        if (other)
+            return [n, other];
+    }
+    return [];
+};
 
 /* A group that isn't the same on every page, one width at a time. Each two
    pages that differ are a line in the saved list, with what they measure,
@@ -318,8 +332,8 @@ export async function sweep (context, pages, {
     /* What a page that wasn't looked at has, or has no more, nobody knows;
        nor whether it's where an ignore or a group belongs. */
     const blind = each([...faults.values()].filter((f) => f.kind === 'page').flatMap((f) => f.views), (v) => v.page);
-    const unknown = (key) => blind.some((p) => /^(ignore|group) /.test(key) || key.startsWith(`${p}: `)
-        || key.startsWith('differs: ') && differing(key).includes(p));
+    const names = pages.map((p) => p.name);
+    const unknown = (key) => blind.length && /^(ignore|group) /.test(key) || about(key, names).some((n) => blind.includes(n));
     for (const [key, { view, own, finding }] of [...idle].filter(([, i]) => i))
         if (own ? !blind.includes(view.page) : !blind.length)
             note(faults, view, finding, key);

@@ -57,7 +57,7 @@ const over = async (site, options = {}, more = {}) =>
     {
         await context.route('**/*', (r) =>
         {
-            const it = site[new URL(r.request().url()).pathname.slice(1)] ?? { status: 404, body: 'Not here' };
+            const it = site[decodeURIComponent(new URL(r.request().url()).pathname.slice(1))] ?? { status: 404, body: 'Not here' };
             return r.fulfill(typeof it === 'string' ? { contentType: 'text/html', body: `<!doctype html><html lang="en"><title>t</title>
                 <style>body { margin: 20px; font: 16px/1.4 sans-serif; color: #222; background: #fff }</style>${it}` } : it);
         });
@@ -281,12 +281,15 @@ test('sweep: a page that wasn\'t looked at says nothing of what it had', { skip:
     const known = path.join(dir, 'silent.json');
     const ignore = [{ selector: 'div', kind: 'cut', reason: 'it scrolls by' }];
     const options = { widths: [400], known, groups: { 'b photo': '.photo', words: '.words', old: '.old' } };
-    const site = { a: `${photo(48)}<p>Hello undefined</p>`, b: `${photo(120)}<p>Total NaN</p><b class="words">Words</b>${CUT}`, c: photo(90) };
+    const site = { a: `${photo(48)}<p>Hello undefined</p>`, b: `${photo(120)}<p>Total NaN</p><b class="words">Words</b>${CUT}`, c: photo(90),
+        /* Names with what comes between names in the list. */
+        'b: c': '<p>Hello undefined</p>', 'c 1, b': photo(70) };
 
     await over(site, { ...options, save: true });
-    const { fresh, gone } = await over({ a: '<p>Fine</p>', b: { status: 500, body: '' }, c: photo(90) }, { ...options, ignore });
+    const { fresh, gone } = await over({ a: '<p>Fine</p>', b: { status: 500, body: '' }, c: photo(90), 'b: c': '<p>Fine</p>', 'c 1, b': '<p>Fine</p>' }, { ...options, ignore });
     assert.deepEqual(fresh.map((f) => f.kind), ['page']);
-    assert.deepEqual(gone, ['a: broken undefined body > p', 'differs: b photo: size: a 48 x 48, c 90 x 90']);
+    assert.deepEqual(gone, ['a: broken undefined body > p', 'b: c: broken undefined body > p', 'differs: b photo: size: a 48 x 48, c 1, b 70 x 70',
+        'differs: b photo: size: a 48 x 48, c 90 x 90', 'differs: b photo: size: c 1, b 70 x 70, c 90 x 90']);
 });
 
 test('sweep: at the browser\'s larger text, and with a menu open', { skip: why }, async () =>

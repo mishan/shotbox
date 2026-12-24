@@ -162,13 +162,16 @@ export const measure = ({ touch, kinds, ignore, faint: pale }) =>
             steps.unshift(CSS.escape(e.localName)
                           + (twins.length > 1 ? `:nth-of-type(${twins.indexOf(e) + 1})` : ''));
         }
+        /* A script can put a second body in the first. */
+        if (!home.host && steps[0] === 'body' && home.querySelectorAll('body').length > 1)
+            steps.unshift('html');
         const path = steps.join(' > ');
         /* A path is the one there is if nothing on it has a root of its own,
-           and it starts where nothing else does: at the page's body, at a
-           name, or in a root alone with its host. */
+           and it starts where nothing else does: at the page's one body, at
+           a name, or in a root alone with its host. */
         const alone = () => !home.host.childElementCount && ![...home.querySelectorAll('*')].some(shadowOf)
             && home.querySelectorAll(path).length === 1 && !steps.some((s) => is(home.host, s));
-        const one = !shadowed || !through && (named ? matches(home, steps[0]) === 1 : !home.host || alone());
+        const one = !shadowed || !through && (named ? matches(home, steps[0]) === 1 : home.host ? alone() : matches(home, 'body') < 2);
         /* Or else only the page's own; or in a root, only what is there, from
            its top, and not in what its host holds. */
         const own = `${path}:light(${path})`;

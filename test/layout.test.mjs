@@ -445,7 +445,7 @@ test('layout: a selector finds one thing, as Playwright looks through shadow roo
                 {
                     for (let n = 1 + pick(3); n > 0; n--)
                     {
-                        const e = home.appendChild(document.createElement(depth && pick(4) ? ['div', 'section'][pick(2)] : 'p'));
+                        const e = home.appendChild(document.createElement(depth && pick(4) ? ['div', 'section', 'body', 'main'][pick(4)] : 'p'));
                         const id = ['wrap', 'note'][pick(5)];
                         if (id && !ids.has(id))
                             ids.add(e.id = id);
