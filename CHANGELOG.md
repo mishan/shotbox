@@ -65,6 +65,9 @@
 
 ### Fixed
 
+- `drag` does a drag and drop in GTK 4, and in GTK 3 on Wayland, where
+  nothing was dropped: it takes a third of a second now, not a few
+  milliseconds, which the program saw as one move.
 - Under WSL, a session failed with a traceback, as WSL mounts
   `/tmp/.X11-unix` read-only, and ran programs without a sandbox, as
   there's no `/dev/input`. Both now work, but for `--xwayland`, and
