@@ -177,7 +177,7 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
         if (could.length)
             return ['unclear', `the answer shown could be ${others(could)}'s`, false];
         if (t.held === null)
-            return ['unclear', 'an answer showed, but requests that left after the click weren\'t over', true];
+            return ['unclear', 'an answer showed, but requests that left since the finger came down weren\'t over', true];
         if (!t.held)
             return ['unclear', `an answer showed, and was gone again once its request was over${
                 all.some((o) => o.downAt > t.shownAt && o.downAt < t.heldAt) ? ', or by the next tap' : ''}`, false];
@@ -193,10 +193,11 @@ const judge = (t, all, sent, { request, answered, late, wait, now }) =>
 };
 
 /* When what the page shows of a tap has nothing more to wait for: its own
-   request's reply, or with no `request' to go by, all that left since. */
+   request's reply, or with no `request' to go by, all that left since
+   the finger came down. */
 const restsAt = (t, sent, request) =>
 {
-    const since = sent.filter((r) => r.at >= t.clickAt && (request ? r.fits(t) : r.at <= t.shownAt + HOLD_MS));
+    const since = sent.filter((r) => request ? r.at >= t.clickAt && r.fits(t) : r.at >= t.downAt && r.at <= t.shownAt + HOLD_MS);
     return since.some((r) => r.doneAt === null) || request && !since.length ? Infinity
         : Math.max(t.shownAt, ...since.map((r) => r.doneAt)) + HOLD_MS;
 };

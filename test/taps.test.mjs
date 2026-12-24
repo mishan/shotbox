@@ -505,6 +505,11 @@ test('taps: an answer shown before the reply is no answer if the reply fails, ne
 
     /* With no `request' to go by, whatever left since has to be over. */
     assert.deepEqual(outcomes(await tapped(early('badslow'), { request: undefined })), ['unclear']);
+    for (const on_ of ['onpointerdown', 'onpointerup'])
+    {
+        const press = await tapped(`${shop('a')}<script>buy = sold; $('button').${on_} = () => { send('badslow').then(() => $('.sold').remove()) }</script>`, { request: undefined });
+        assert.deepEqual(outcomes(press), ['unclear'], `${on_}: ${press.text}`);
+    }
 });
 
 test('taps: another tap\'s message, come while this finger is down, is not this one\'s', { skip: why }, async () =>
