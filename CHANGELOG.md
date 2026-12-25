@@ -25,6 +25,10 @@
   the emulator, whose Chrome WebDriver drives and which reaches the host's
   port N and nothing else; `target act` does what WebDriver can't: back,
   the keyboard, rotation, permission questions. [docs/targets.md](docs/targets.md).
+- `shotbox walk WALK.toml --on TARGET --out DIR` takes the same steps in
+  each target's browser and makes one page of them, with a picture of each:
+  works, broken or not tried. A `webdriver` target is a browser that's
+  already running. [docs/walk.md](docs/walk.md).
 
 - `shotbox-flows FLOW.yaml --shots DIR --check` and `checkFlow()` in the
   Node package check a flow file, a feature's screens and the ways between

@@ -38,7 +38,7 @@ from pathlib import Path
 
 from .session import SessionError, in_network, own_network
 
-KINDS = {"android": "shotbox.android:Android"}
+KINDS = {"android": "shotbox.android:Android", "webdriver": "shotbox.webdriver:Running"}
 UNSUPPORTED = 77    # what automake's tests, and others since, exit with to be skipped
 
 
@@ -46,18 +46,21 @@ def home(kind, default):
     return Path(os.environ.get(f"XDG_{kind}_HOME") or Path.home() / default) / "shotbox"
 
 
-def config():
-    path = home("CONFIG", ".config") / "targets.toml"
+def toml(path):
     try:
         import tomllib
     except ImportError:
-        raise SessionError("targets need Python 3.11 or later, to read their config") from None
+        raise SessionError(f"reading {path} needs Python 3.11 or later") from None
     try:
         return tomllib.loads(path.read_text())
     except FileNotFoundError:
-        raise SessionError(f"no targets: there's no {path}") from None
+        raise SessionError(f"there's no {path}") from None
     except (OSError, ValueError) as e:
         raise SessionError(f"{path}: {e}") from None
+
+
+def config():
+    return toml(home("CONFIG", ".config") / "targets.toml")
 
 
 def adapter(name, conf):
