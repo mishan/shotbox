@@ -312,6 +312,13 @@ test('an out with a person\'s own page or pictures is safe: only ours are replac
     await assert.rejects(write(`${home}/link/../flow-pictures/flow.yaml`, { shots: dir, out }), /flow file/);
     await fs.access(file);
 
+    const source = path.join(out, 'flow-pictures/source');
+    await fs.mkdir(path.join(source, 'sub'), { recursive: true });
+    await pictures(['a-390-light'], source);
+    await fs.symlink(path.join(source, 'sub'), path.join(home, 'deep'));
+    await assert.rejects(write(flow, { shots: `${home}/deep/..`, out }), /out .* source/);
+    await fs.access(path.join(source, 'a-390-light.png'));
+
     await fs.writeFile(path.join(out, '.index.html.part'), 'mine');
     await write(flow, { shots: dir, out });
     assert.equal(await fs.readFile(path.join(out, '.index.html.part'), 'utf8'), 'mine');

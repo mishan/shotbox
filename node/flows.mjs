@@ -137,13 +137,17 @@ export async function flows (browser, flow, { shots, draft = false, out, version
         if (value !== undefined && typeof value !== 'string')
             throw new TypeError(`flows: ${key} is text`);
     const at = await real(path.resolve(out));
-    for (const { dir } of sourcesOf(shots))
+    /* Each source is read where the check below looks, which for a `..' after
+       a link is not where its letters say. */
+    const sources = [];
+    for (const s of sourcesOf(shots))
     {
-        if (typeof dir !== 'string')
+        if (typeof s.dir !== 'string')
             throw new TypeError('flows: a page needs its pictures, so each source is a folder');
-        const source = await real(path.resolve(dir));
-        if (within(at, source) || within(source, at))
-            throw new TypeError(`flows: out ${out} is, holds or is inside the source ${dir}`);
+        const dir = await fs.realpath(s.dir).catch(() => path.resolve(s.dir));
+        if (within(at, dir) || within(dir, at))
+            throw new TypeError(`flows: out ${out} is, holds or is inside the source ${s.dir}`);
+        sources.push({ ...s, dir });
     }
     /* By the system's own reading of it: a `..' after a link leads elsewhere
        than the letters say. */
@@ -153,7 +157,7 @@ export async function flows (browser, flow, { shots, draft = false, out, version
     let result;
     const bytes = await writePage(at, async () =>
     {
-        const examined = await examine(flow, shots, draft);
+        const examined = await examine(flow, sources, draft);
         const { flow: model, pictures, labels, summary } = examined;
         result = examined.result;
         if (result.errors.length)
