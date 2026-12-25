@@ -7,18 +7,21 @@ import json
 import os
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent.parent))
-from shotbox import session, targets  # noqa: E402
+from shotbox import android, session, targets  # noqa: E402
 
 SB = str(HERE.parent.parent / "bin/shotbox")
 fails = 0
@@ -67,6 +70,53 @@ def peers():
                     client.close()
                     check(not targets.owned(conn, tables, os.getuid())
                           and not targets.owned(conn, tables, 0), "one that's gone is nobody's")
+
+
+def peers_at_once():
+    with socket.create_server(("127.0.0.1", 0), backlog=99) as server, targets.tables() as tables:
+        clients = [socket.create_connection(server.getsockname()) for _ in range(40)]
+        conns = [server.accept()[0] for _ in clients]
+        with ThreadPoolExecutor(20) as pool:
+            known = [*pool.map(lambda c: targets.owned(c, tables, os.getuid()), conns * 10)]
+        for c in clients + conns:
+            c.close()
+    check(all(known), f"peers asked of at once are all known: {known.count(False)} weren't")
+
+
+def held_meanwhile(tmp):
+    """A lease made between a look that finds none and what follows it."""
+    db = sqlite3.connect(tmp / "held.db", isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute("CREATE TABLE leases (id TEXT, target TEXT)")
+
+    class Late:
+        def execute(self, sql, args):
+            got = db.execute(sql, args).fetchall()
+            if sql.startswith("SELECT"):
+                db.execute("INSERT INTO leases VALUES ('new', 'phone')")
+            return mock.Mock(fetchone=lambda: got[0] if got else None)
+    targets.holder(Late(), "phone")
+    check([*map(tuple, db.execute("SELECT id FROM leases"))] == [("new",)],
+          "a look at a free target forgets no lease made meanwhile")
+
+
+def adb_view(tmp):
+    """adb reads what a phone says, so it sees no more than the phone's emulator."""
+    if not os.access("/dev/kvm", os.R_OK | os.W_OK):
+        return print("skip  adb's view: no /dev/kvm")
+    sdk, link = tmp / "real-sdk", tmp / "sdk"
+    (sdk / "platform-tools").mkdir(parents=True)
+    adb = sdk / "platform-tools/adb"
+    adb.write_text("#!/bin/sh\nls -d /usr /run /var 2>/dev/null\n")
+    adb.chmod(0o755)
+    link.symlink_to(sdk)
+    for d in ("base", "scratch"):
+        (tmp / d).mkdir()
+    phone = android.Android({"sdk": str(link), "chromedriver": str(adb), "image": "a/b/c"})
+    lease = mock.Mock(base=tmp / "base", scratch=tmp / "scratch",
+                      run=lambda cmd, env: subprocess.run(cmd, env=env, stdout=subprocess.PIPE).stdout)
+    out = phone.adb(lease, "devices")
+    check(out == b"/usr\n", f"adb of a linked SDK runs, and sees only what it needs {out}")
 
 
 def relayed():
@@ -130,16 +180,27 @@ def web_ports():
                 targets.public("1.1.1.1", port)
             except OSError:
                 pass
-    tried = [c.args[0][1] for c in connect.call_args_list]
-    check(tried == [80, 443], f"--internet is the web's ports only {tried}")
+        tried = [c.args[0][1] for c in connect.call_args_list]
+        check(tried == [80, 443], f"--internet is the web's ports only {tried}")
+        connect.reset_mock()
+        out = json.loads(subprocess.check_output(["ip", "-4", "-j", "addr"]))
+        ours = [a["local"] for link in out for a in link["addr_info"]]
+        for host in ("localhost", "10.1.2.3", "192.168.1.1", "169.254.169.254", *ours):
+            for port in (80, 443):
+                try:
+                    targets.public(host, port)
+                except OSError:
+                    pass
+        check(ours and not connect.called, f"nor on them this machine or a LAN {connect.call_args_list}")
 
 
 def main(tmp):
-    for test in (peers, relayed, interrupted, web_ports):
+    for test in (peers, peers_at_once, relayed, interrupted, web_ports,
+                 partial(held_meanwhile, tmp), partial(adb_view, tmp)):
         try:
             test()
         except Exception as e:
-            check(False, f"{test.__name__}: {e!r}")
+            check(False, f"{test}: {e!r}")
     (tmp / "bin").mkdir()
     (tmp / "bin/bwrap").write_text("#!/bin/sh\nexit 1\n")
     (tmp / "bin/bwrap").chmod(0o755)

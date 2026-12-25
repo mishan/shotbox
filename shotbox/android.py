@@ -58,7 +58,7 @@ class Android:
 
     def __init__(self, conf):
         self.relays = []
-        self.sdk, self.driver = Path(conf["sdk"]), Path(conf["chromedriver"])
+        self.sdk, self.driver = (Path(conf[k]).resolve() for k in ("sdk", "chromedriver"))
         self.image = conf["image"].strip("/")
         self.ram_mb, self.cores = conf.get("ram_mb", 4096), conf.get("cores", 4)
         self.memory_gb = conf.get("memory_gb", 6)
@@ -82,14 +82,14 @@ class Android:
                     ANDROID_SDK_ROOT=str(self.sdk), TMPDIR=str(lease.scratch),
                     ANDROID_TMP=str(lease.scratch), XDG_RUNTIME_DIR=str(lease.scratch))
 
-    def spawn(self, lease, *cmd, net=None):
+    def view(self, lease, *cmd):
         """What a hostile phone may take over, so it sees only what it needs:
         a socket can be connected to on a read-only disk, and docker's gives
         root. This lease's copy of the base is where the base was, whose own
         paths are in the snapshot."""
-        base, scratch, sdk = (p.resolve() for p in (lease.base, lease.scratch, self.sdk))
+        base, scratch, sdk = lease.base.resolve(), lease.scratch.resolve(), self.sdk
         # Parts of an SDK may be links to another one's, in the home folder.
-        needs = {self.driver.resolve(), *(p.resolve() for p in sdk.iterdir())}
+        needs = {self.driver, *(p.resolve() for p in sdk.iterdir())}
         needs = [sdk, *(p for p in needs if not p.is_relative_to(sdk))]
         # Links into /usr, or folders where a system has them apart.
         top = [Path(p) for p in ("/bin", "/sbin", "/lib", "/lib32", "/lib64")]
@@ -101,14 +101,18 @@ class Android:
                 "--dir", "/tmp",
                 *chain(*(("--ro-bind", p, p) for p in needs)),
                 "--bind", scratch, scratch, "--bind", self.home(lease).resolve(), base, "--"]
-        return lease.spawn([*map(str, view), *map(str, cmd)], net=net, env=self.env(lease))
+        return [*map(str, view), *map(str, cmd)]
+
+    def spawn(self, lease, *cmd, net=None):
+        return lease.spawn(self.view(lease, *cmd), net=net, env=self.env(lease))
 
     def home(self, lease):
         copy = lease.scratch / "base"
         return copy if copy.exists() else lease.base
 
     def adb(self, lease, *args, **kw):
-        return lease.run([str(self.adb_path), "-s", SERIAL, *args], env=self.env(lease), **kw)
+        return lease.run(self.view(lease, self.adb_path, "-s", SERIAL, *args),
+                         env=self.env(lease), **kw)
 
     def shell(self, lease, command, **kw):
         return self.adb(lease, "shell", command, **kw).decode(errors="replace").strip()

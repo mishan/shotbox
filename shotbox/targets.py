@@ -103,7 +103,8 @@ def holder(db, target):
     row = db.execute("SELECT id FROM leases WHERE target = ?", (target,)).fetchone()
     if row and on(row["id"]):
         return row["id"]
-    db.execute("DELETE FROM leases WHERE target = ?", (target,))
+    if row:     # by its id: another may have been made since
+        db.execute("DELETE FROM leases WHERE id = ?", (row["id"],))
 
 
 def free_gb():
@@ -255,18 +256,22 @@ def tables():
         yield four, six
 
 
+reading = threading.Lock()  # each connection has a thread, and all share the tables
+
+
 def owned(conn, tables, uid):
     """Whether the other end of `conn`, on this machine, is `uid`'s."""
     def end(address):   # as the kernel writes it, at the end of an IPv6 one too
         ip = int.from_bytes(socket.inet_aton(address[0]), sys.byteorder)
         return f"{ip:08X}:{address[1]:04X}"
     here, there = end(conn.getsockname()), end(conn.getpeername())
-    for table in tables:
-        table.seek(0)
-        for row in map(str.split, table):
-            if row[1].endswith(there) and row[2].endswith(here):
-                # One that's closed has no inode, and says it's root's.
-                return row[9] != "0" and int(row[7]) == uid
+    with reading:
+        for table in tables:
+            table.seek(0)
+            for row in map(str.split, table):
+                if row[1].endswith(there) and row[2].endswith(here):
+                    # One that's closed has no inode, and says it's root's.
+                    return row[9] != "0" and int(row[7]) == uid
     return False
 
 
