@@ -499,6 +499,13 @@ const ids = async () => parse(await fs.readFile(FIXTURE, 'utf8')).groups.flatMap
 const full = (asked) => asked.filter((f) => f.startsWith('flow-pictures/'));
 const node = (page, id, mode = 'wide') => page.locator(`.canvas-${mode} a[data-screen="${id}"]`);
 const opacity = (page, id) => node(page, id).evaluate((e) => Number(getComputedStyle(e).opacity));
+const fit = (page) => page.getByRole('button', { name: 'Fit' }).click();
+const where = (page, mode = 'wide') => page.locator(`.canvas-${mode} .world`).getAttribute('transform');
+const middle = async (locator) =>
+{
+    const b = await locator.boundingBox();
+    return [b.x + b.width / 2, b.y + b.height / 2];
+};
 const settle = (page) => page.waitForLoadState('networkidle');
 
 test('on a wide screen the document has the expanded diagram and a grid of cards, both views on each', { skip: why }, async () =>
@@ -512,6 +519,8 @@ test('on a wide screen the document has the expanded diagram and a grid of cards
         assert.deepEqual(await page.locator('.expanded a[data-screen]').evaluateAll((all) => all.map((a) => a.dataset.screen)), await ids());
         const seen = await page.locator('article').evaluateAll((all) => all.map((a) =>
             [a.id, [...a.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 0).length]));
+        assert.deepEqual(await page.locator('#book img').evaluateAll((all) => all.map((i) => i.alt)),
+            ['A book, as it looks', 'A book, as it looks on a wide screen']);
         for (const [id, n] of seen)
             assert.equal(n, id === 'help-phone' ? 1 : ['receipt', 'refused'].includes(id) ? n : 2, id);
         const tops = await page.locator('#arrive article').evaluateAll((all) => all.map((a) => Math.round(a.getBoundingClientRect().top)));
@@ -536,7 +545,17 @@ test('a wide screen opens on the canvas: thumbnails only, fitted, with a layer f
     assert.equal(await page.locator('#doc_').isVisible(), false);
     let got = await view(page, 'wide');
     assert.deepEqual(got.screens, await ids());
+    /* Opened where people begin, at a size to read, not whole. */
+    assert.ok(got.scale >= 0.69 && got.inside < got.screens.length, `${got.scale}, ${got.inside}`);
+    await fit(page);
+    got = await view(page, 'wide');
     assert.equal(got.inside, got.screens.length, 'fit leaves some outside');
+    /* Each layer has its own size's pictures; a phone-only screen has one. */
+    const drawn = (mode) => page.locator(`.canvas-${mode} image`).evaluateAll((all) =>
+        all.map((i) => [i.closest('a').dataset.screen, /-(\d+)-light\.webp$/.exec(i.getAttribute('href') ?? i.dataset.href)[1]]));
+    for (const [mode, width] of [['wide', '1280'], ['phone', '390']])
+        for (const [id, seen] of await drawn(mode))
+            assert.equal(seen, id === 'help-phone' ? '390' : width, `${mode} ${id}`);
     assert.ok(asked.some((f) => f.startsWith('flow-thumbs/')), asked.join());
     assert.deepEqual(full(asked), []);
     /* The other layer's pictures wait until it is seen. */
@@ -548,6 +567,9 @@ test('a wide screen opens on the canvas: thumbnails only, fitted, with a layer f
     await settle(page);
     got = await view(page, 'phone');
     assert.deepEqual([got.shown, (await view(page, 'wide')).shown], [true, false]);
+    assert.ok(got.scale >= 0.69, `${got.scale}`);
+    await fit(page);
+    got = await view(page, 'phone');
     assert.equal(got.inside, got.screens.length, 'the other layer is not fitted');
     assert.deepEqual(got.screens, await ids());
     assert.equal(await page.locator('.canvas-phone image[data-href]').count(), 0);
@@ -560,32 +582,63 @@ test('a wide screen opens on the canvas: thumbnails only, fitted, with a layer f
     await page.close();
 });
 
-test('a first click selects and dims, a second opens: the full picture, its views and its ways', { skip: why }, async () =>
+test('a large flow opens readable where its first way in is, whatever is drawn before it', { skip: why }, async () =>
+{
+    /* A group of many, begun at the one last in the file, and then at the first. */
+    const screens = Array.from({ length: 30 }, (_, n) => ({ id: `s${n}`, title: `Screen ${n}`, noShot: 'x', ...n ? { go: [{ to: `s${n - 1}`, say: 'Next' }] } : {} }));
+    const { out, errors } = await write({ ...one(screens), start: [{ to: 's29', say: 'x' }, { to: 's0', say: 'x' }] }, { shots: await folder() });
+    assert.deepEqual(errors, []);
+    for (const [width, mode] of [[1280, 'wide'], [390, 'phone']])
+    {
+        const { page } = await open(out, { width, hash: '#g' });
+        await page.getByRole('button', { name: 'Canvas' }).click();
+        const stage = await page.locator('.stage').boundingBox(), first = await node(page, 's29', mode).boundingBox();
+        assert.ok((await view(page, mode)).scale >= 0.69, mode);
+        assert.ok(first.y >= stage.y && first.y < stage.y + 40, `${mode} ${first.y}`);
+        assert.ok(first.x >= stage.x && first.x + first.width <= stage.x + stage.width, `${mode} ${first.x}`);
+        await page.close();
+    }
+});
+
+test('a first click highlights and moves nothing; a second in the same place opens', { skip: why }, async () =>
 {
     const { out } = await write();
     const { page, errors, asked } = await open(out, { width: 1280 });
-    await node(page, 'book').click();
+    await fit(page);
+    const had = await where(page);
+    const [x, y] = await middle(node(page, 'book'));
+    await page.mouse.click(x, y);
     assert.equal(await page.locator('dialog').isVisible(), false);
-    assert.ok((await view(page, 'wide')).off.book < 3, 'not centered');
+    assert.equal(await where(page), had, 'the click moved the drawing');
     assert.equal(await opacity(page, 'book'), 1);
     assert.equal(await opacity(page, 'placed'), 1, 'where it leads');
-    assert.ok(await opacity(page, 'signed-out') < 0.5);
+    assert.ok(await opacity(page, 'signed-out') < 0.6);
+    assert.ok(await opacity(page, 'signed-out') >= 0.4, 'the rest is too faint to see');
+    const lines = await page.locator('.canvas-wide path[data-from]').evaluateAll((all) => all.map((p) =>
+        [p.dataset.from === 'book' || p.dataset.to === 'book', Number(getComputedStyle(p).opacity) === 1, getComputedStyle(p).vectorEffect]));
+    assert.ok(lines.some(([own]) => own) && lines.some(([own]) => !own), 'the fixture has no line to tell apart');
+    for (const [own, lit, effect] of lines)
+        assert.deepEqual([lit, effect], [own, 'non-scaling-stroke']);
+    assert.equal(await node(page, 'book').locator('rect').evaluate((r) => getComputedStyle(r).vectorEffect), 'non-scaling-stroke');
     assert.deepEqual(full(asked), []);
 
-    await node(page, 'book').click();
+    await page.mouse.click(x, y);
     const dialog = page.locator('dialog');
     await dialog.locator('img').waitFor();
+    assert.equal(await where(page), had);
     assert.equal(await dialog.getAttribute('data-screen'), 'book');
     await settle(page);
     assert.deepEqual(full(asked), ['flow-pictures/book-1280-light.png']);
+    assert.equal(await dialog.locator('img').getAttribute('alt'), 'A book, Wide');
     assert.deepEqual(await dialog.locator('#views_ button').allTextContents(), ['Phone', 'Wide', '200% text', 'Dark', 'Wide dark']);
     await dialog.getByRole('button', { name: 'Dark', exact: true }).click();
     assert.match(await dialog.locator('img').getAttribute('src'), /book-390-dark\.png$/);
     assert.equal(await dialog.getByRole('button', { name: 'Dark', exact: true }).getAttribute('aria-pressed'), 'true');
-    /* A way out selects where it goes. */
+    /* A way out selects where it goes, shows it and takes the keys there. */
     await dialog.getByRole('button', { name: /^Place a hold/ }).click();
     assert.equal(await dialog.isVisible(), false);
     assert.ok((await view(page, 'wide')).off.placed < 3);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.screen), 'placed');
 
     await page.getByRole('button', { name: 'Open' }).click();
     await dialog.getByRole('link', { name: 'Its card' }).click();
@@ -593,10 +646,85 @@ test('a first click selects and dims, a second opens: the full picture, its view
     assert.equal(await page.locator('.stage').isVisible(), false);
     await page.getByRole('button', { name: 'Canvas' }).click();
     /* A click on nothing clears the choice. */
-    await page.getByRole('button', { name: 'Fit' }).click();
+    await fit(page);
     await page.locator('.stage').click({ position: { x: 3, y: 3 } });
     assert.equal(await opacity(page, 'signed-out'), 1);
-    assert.equal(await page.getByRole('button', { name: 'Open' }).isVisible(), false);
+    assert.equal(await page.getByRole('button', { name: 'Open' }).isDisabled(), true);
+    assert.deepEqual(errors, []);
+    await page.close();
+});
+
+test('a tag selects where it leads and brings it to the middle', { skip: why }, async () =>
+{
+    const { out } = await write();
+    const { page } = await open(out, { width: 1280 });
+    await fit(page);
+    const tag = page.locator('.canvas-wide a.stub').first(), to = await tag.getAttribute('data-to'), had = await where(page);
+    await page.mouse.click(...await middle(tag));
+    assert.equal(await page.locator('.canvas-wide a.sel').getAttribute('data-id'), to);
+    assert.notEqual(await where(page), had);
+    await page.close();
+});
+
+test('Back, a reload and a link to a card keep the document\'s place', { skip: why }, async () =>
+{
+    const { out } = await write();
+    const { page, errors } = await open(out, { width: 1280 });
+    const shown = () => page.evaluate(() => document.querySelector('#canvas_').hidden ? 'doc' : 'canvas');
+    assert.equal(await shown(), 'canvas');
+    await page.getByRole('button', { name: 'Document' }).click();
+    await page.locator('#ready').scrollIntoViewIfNeeded();
+    const at = await page.evaluate(() => scrollY);
+    await page.reload();
+    await page.waitForFunction((y) => Math.abs(scrollY - y) < 5, at, { timeout: 5000 });
+    assert.equal(await shown(), 'doc');
+
+    await page.getByRole('button', { name: 'Canvas' }).click();
+    await page.reload();
+    assert.equal(await shown(), 'canvas');
+    await page.evaluate(() => { location.hash = '#placed'; });
+    await page.waitForFunction(() => !document.querySelector('#doc_').hidden);
+    assert.ok(await page.locator('#placed').evaluate((e) => Math.abs(e.getBoundingClientRect().top) < innerHeight / 2));
+    assert.deepEqual(errors, []);
+    await page.close();
+});
+
+test('the canvas keeps its middle when resized, stops at its zoom limits, and print shows the document', { skip: why }, async () =>
+{
+    const { out } = await write();
+    const { page, errors } = await open(out, { width: 1280 });
+    assert.equal(await page.getByRole('main').count(), 1);
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Holds: flows and screens');
+    await page.locator('.stage').focus();
+    await page.keyboard.press('Tab');
+    await page.setViewportSize({ width: 900, height: 1200 });
+    await page.waitForFunction(() => document.querySelector('.stage').clientWidth < 900);
+    await page.waitForTimeout(100);
+    const [id] = await ids();
+    assert.ok((await view(page, 'wide')).off[id] < 3, 'what was in the middle has gone');
+
+    const scale = async () => (await view(page, 'wide')).scale;
+    /* A mouse's wheel with Ctrl held is one step, not a leap. */
+    await fit(page);
+    const fitted = await scale();
+    await page.mouse.move(...await middle(page.locator('.stage')));
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -500);
+    await page.keyboard.up('Control');
+    await page.waitForFunction((k) => document.querySelector('.canvas-wide .world').transform.baseVal.consolidate().matrix.a > k, fitted);
+    assert.ok(await scale() < fitted * 1.3, `${fitted} to ${await scale()}`);
+
+    for (let n = 0; n < 30; n++)
+        await page.getByRole('button', { name: 'Zoom in' }).click();
+    assert.equal(await scale(), 2);
+    for (let n = 0; n < 60; n++)
+        await page.getByRole('button', { name: 'Zoom out' }).click();
+    const least = await scale();
+    assert.ok(least > 0.01 && least <= 0.041, `${least}`);
+
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await page.locator('#doc_').isVisible(), true);
+    assert.equal(await page.locator('.stage').isVisible(), false);
     assert.deepEqual(errors, []);
     await page.close();
 });
@@ -622,15 +750,14 @@ test('by keys: Tab goes through every screen in the flow\'s order, Enter opens, 
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('dialog').isVisible(), false);
 
-    const where = () => page.locator('.canvas-wide .world').getAttribute('transform');
     await page.locator('.stage').focus();
     for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '-', '0'])
     {
         if (key === '0')
             await page.keyboard.press('ArrowLeft');
-        const had = await where();
+        const had = await where(page);
         await page.keyboard.press(key);
-        assert.notEqual(await where(), had, key);
+        assert.notEqual(await where(page), had, key);
     }
     const got = await view(page, 'wide');
     assert.equal(got.inside, got.screens.length);
@@ -642,6 +769,7 @@ test('by wheel and drag: zooms about the pointer, pans, and a drag opens nothing
 {
     const { out } = await write();
     const { page } = await open(out, { width: 1280 });
+    await fit(page);
     await node(page, 'book').click();
     const rect = () => node(page, 'book').locator('rect').boundingBox();
     const had = await rect(), middle = [had.x + had.width / 2, had.y + had.height / 2];
@@ -667,27 +795,46 @@ test('on a phone the canvas works by touch: tap selects, a second opens, two fin
     await settle(page);
     let got = await view(page, 'phone');
     assert.ok(got.shown);
-    assert.equal(got.inside, got.screens.length);
+    assert.ok(got.scale >= 0.69, `${got.scale}`);
     assert.match(await page.locator('#canvas_').innerText(), /Best on a wide screen/);
 
+    /* Pinched over a screen, that screen stays under the fingers. */
+    await fit(page);
+    got = await view(page, 'phone');
     const cdp = await page.context().newCDPSession(page);
-    const box = await page.locator('.stage').boundingBox(), y = box.y + box.height / 2, x = box.x + box.width / 2;
-    const fingers = (type, apart) => cdp.send('Input.dispatchTouchEvent', { type,
-        touchPoints: apart === undefined ? [] : [{ x: x - apart, y, id: 1 }, { x: x + apart, y, id: 2 }] });
+    const [x, y] = await middle(node(page, 'book', 'phone'));
+    const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([px, py], id) => ({ x: px, y: py, id: id + 1 })) });
+    const fingers = (type, apart) => touch(type, [x - apart, y], [x + apart, y]);
     await fingers('touchStart', 30);
     for (const apart of [45, 60, 90])
         await fingers('touchMove', apart);
-    await fingers('touchEnd');
+    await touch('touchEnd');
     const pinched = (await view(page, 'phone')).scale;
     assert.ok(pinched > got.scale * 2, `${got.scale} to ${pinched}`);
+    const now = await middle(node(page, 'book', 'phone'));
+    assert.ok(Math.hypot(now[0] - x, now[1] - y) < 4, `from ${x},${y} to ${now}`);
     assert.equal(await page.locator('dialog').isVisible(), false);
 
+    /* A finger the system takes away is gone: the next one alone pans. */
+    await touch('touchStart', [x, y]);
+    await touch('touchCancel');
+    const before = await middle(node(page, 'book', 'phone'));
+    await touch('touchStart', [x, y + 60]);
+    for (const dx of [20, 40])
+        await touch('touchMove', [x + dx, y + 60]);
+    await touch('touchEnd');
+    assert.equal((await view(page, 'phone')).scale, pinched);
+    assert.ok(Math.abs((await middle(node(page, 'book', 'phone')))[0] - before[0] - 40) < 2);
+
     await page.getByRole('button', { name: 'Fit' }).tap();
-    await node(page, 'book', 'phone').tap();
+    const stage = () => page.locator('.stage').boundingBox();
+    const [tx, ty] = await middle(node(page, 'book', 'phone')), had = [await stage(), await where(page, 'phone')];
+    await page.touchscreen.tap(tx, ty);
     assert.equal(await page.locator('dialog').isVisible(), false);
+    assert.deepEqual([await stage(), await where(page, 'phone')], had, 'the tap moved the drawing');
     /* The canvas ends where the window does. */
     assert.ok(await page.evaluate(() => document.scrollingElement.scrollHeight) <= 844);
-    await node(page, 'book', 'phone').tap();
+    await page.touchscreen.tap(tx, ty);
     await page.locator('dialog img').waitFor();
     await settle(page);
     assert.deepEqual(full(asked), ['flow-pictures/book-390-light.png']);
@@ -710,6 +857,7 @@ test('the canvas and its dialog show the flow\'s text as it is', { skip: why }, 
     const { page, errors: complaints } = await open(out, { width: 1280 });
     await node(page, 'a').click();
     await node(page, 'a').click();
+    assert.equal(await page.getByRole('heading', { level: 1, includeHidden: true }).last().textContent(), 'T');
     const dialog = page.locator('dialog');
     assert.equal(await dialog.locator('h2').innerText(), hostile);
     assert.equal(await dialog.locator('li button').innerText(), `${hostile} \u2192 ${hostile}`);
@@ -730,26 +878,40 @@ test('a long flow is fitted whole, every screen on both layers', { skip: why }, 
     {
         const { page } = await open(out, { width, hash: '#g' });
         await page.getByRole('button', { name: 'Canvas' }).click();
+        await fit(page);
         const got = await view(page, mode);
         assert.deepEqual([got.screens.length, got.inside], [70, 70], mode);
         await page.close();
     }
 });
 
-test('a thumbnail is cut from the top to its view\'s shape and is no wider than it is shown', { skip: why }, async () =>
+test('a thumbnail is cut from the top to its view\'s shape and shrunk to how wide it is shown', { skip: why }, async () =>
 {
-    const { out } = await write(one([{ id: 'a' }], { pictures: { expect: { widths: [390, 1280] } } }),
-        { shots: await pictures(['a-390-light', 'a-1280-light']) });
-    const { page } = await open(out, { width: 1280, hash: '#a' });
-    const sizes = await page.locator('#a img').evaluateAll((all) => Promise.all(all.map(async (i) =>
+    /* A phone's screen at 2x, in bands 300 rows high, each 25 lighter than the one above. */
+    const painter = await browser.newPage({ viewport: { width: 780, height: 3000 } });
+    await painter.setContent(`<body style="margin: 0">${Array.from({ length: 10 }, (_, n) =>
+        `<div style="height: 300px; background: rgb(${n * 25} ${n * 25} ${n * 25})"></div>`).join('')}`);
+    const dir = await folder();
+    await painter.screenshot({ path: path.join(dir, 'a-390-light.png') });
+    await fs.writeFile(path.join(dir, 'a-1280-light.png'), png);
+    const { out } = await write(one([{ id: 'a' }], { pictures: { expect: { widths: [390, 1280] } } }), { shots: dir });
+
+    const read = async (name) => painter.evaluate(async (data) =>
     {
-        i.loading = 'eager';
-        await i.decode();
-        return [i.naturalWidth, i.naturalHeight];
-    })));
-    /* The pictures are 390 x 1500: a phone's is cut to 19.5:9, a wide one to 16:9. */
-    assert.deepEqual(sizes, [[390, 845], [390, 219]]);
-    await page.close();
+        const image = new Image();
+        image.src = data;
+        await image.decode();
+        const canvas = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight });
+        const pen = canvas.getContext('2d');
+        pen.drawImage(image, 0, 0);
+        const grey = (y) => Math.round(pen.getImageData(5, y, 1, 1).data[0] / 25);
+        return [canvas.width, canvas.height, grey(5), grey(canvas.height - 5)];
+    }, `data:image/webp;base64,${(await fs.readFile(path.join(out, 'flow-thumbs', name))).toString('base64')}`);
+    /* Cut at row 1690 of 3000, which is in the sixth band, and 440 px wide. */
+    assert.deepEqual(await read('a-390-light.webp'), [440, 953, 0, 5]);
+    /* Narrower than it may be: as it was, cut to 16:9. */
+    assert.deepEqual((await read('a-1280-light.webp')).slice(0, 2), [390, 219]);
+    await painter.close();
 });
 
 test('thumbnails over 8 MB are warned of, naming the biggest', { skip: why }, async () =>

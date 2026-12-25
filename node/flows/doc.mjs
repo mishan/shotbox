@@ -175,5 +175,5 @@ export const render = ({ flow, pictures, labels, drawings, width, summary, warni
         + `<body>${TABS}<div id="doc_"><header><h1>${esc(flow.title)}</h1><p class="mut">${esc(summary)}${stamp && `. ${stamp}`}</p>${warned}${prose(flow.about)}</header>`
         + `<main>${diagram('overview', 'Diagram')}${diagram('expanded', 'Diagram of every screen')}<p class="mut">${legend.join('; ')}.</p>`
         + `<nav aria-label="Groups">${flow.groups.map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join('')}</nav>`
-        + `${groups}${questions}</main></div>${board(drawings['canvas-phone'] + drawings['canvas-wide'])}<script>${code}</script></body></html>\n`;
+        + `${groups}${questions}</main></div>${board(esc(flow.title), drawings['canvas-phone'] + drawings['canvas-wide'])}<script>${code}</script></body></html>\n`;
 };

@@ -390,7 +390,10 @@ const place = async (flow, kind, wrap, image) =>
         {
             const at = moved(b);
             return [at, ...cards.map((c) => ({ ...c, x: round(at.x + c.x), y: round(at.y + c.y) }))];
-        }).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)),
+        })
+            /* Which way in each is named by, where one does: the canvas opens there. */
+            .map((b) => ({ ...b, begin: flow.start.findIndex((s) => s.to === b.id) }))
+            .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)),
         stubs: boxes.flatMap((b) => b.stubs.map((s) => moved({ ...s, x: b.x + s.x, y: b.y + s.y }))),
         arrows: drawn.map((a) => ({ ...a, points: a.points.map(([x, y]) => [round(x - left), round(y - top)]), label: moved(a.label) })),
     };

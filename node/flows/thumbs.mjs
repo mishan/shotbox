@@ -43,9 +43,9 @@ export const thumbnails = async (browser, wanted) =>
         for (const { from, ratio, most } of wanted)
         {
             const url = `data:image/${TYPES[path.extname(from).toLowerCase()]};base64,${(await fs.readFile(from)).toString('base64')}`;
-            const { data, w, h } = await page.evaluate(shrink, [url, ratio, most]).catch(() =>
+            const { data, w, h } = await page.evaluate(shrink, [url, ratio, most]).catch((cause) =>
             {
-                throw new Error(`flows: ${from} is not a picture the browser can read`);
+                throw new Error(`flows: ${from} is not a picture the browser can read`, { cause });
             });
             made.push({ body: Buffer.from(data, 'base64'), w, h });
         }

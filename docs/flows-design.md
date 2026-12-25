@@ -314,25 +314,39 @@ until it's opened.
 The screenshots themselves as nodes on a surface to pan and zoom, groups
 as clusters with their screens in a grid, labeled arrows between clusters
 (and from `overview` screens), merged as above. It's what opens at 1100 px
-and wider, unless the address names a card (`#id`).
-- **Fit to screen** on load and on a button; wheel and trackpad pinch
-  zoom, touch pinch, `+`/`-` buttons; drag to pan; keys: arrows pan,
-  `+`/`-` zoom, `0` fits.
+and wider, unless the address names a card (`#id`) or the tab was left on
+the document. Its view is a `main` with the flow's title as its `h1`.
+- **It opens where people begin**, at 0.7 of natural size, so that titles
+  and labels can be read: the screens `start` names if they can all be seen
+  at once, else the first of them. A flow that fits whole at that size is
+  fitted. **Fit** (and `0`) shows everything.
+- Wheel and trackpad pinch zoom (a step is capped, so a mouse's wheel with
+  Ctrl doesn't leap), touch pinch and two-finger pan, `+`/`-` buttons; drag
+  to pan; keys: arrows pan, `+`/`-` zoom. A resize or rotation keeps what
+  was in the middle there.
 - **Phone / desktop toggle**: nodes show the `phone` or `wide` thumbnail.
   Each has its own layout, computed at build time since sizes differ; the
-  toggle swaps the layer and refits. Opens on phone pictures under 1100 px.
-  A screen with one of the two shows that one on both.
-- **Select a screen** (click, tap, or Tab): it's centered at the zoom as it
-  is, and what has nothing to do with it dims. Lines run between boxes, so a
-  screen in a group keeps its group's lines dark, with the boxes at their
-  ends and the screens its card names. A click on nothing clears it.
+  toggle shows the other layer as it opens. Opens on phone pictures under
+  1100 px. A screen with one of the two shows that one on both.
+- **Select a screen** with a click or tap: it's highlighted and what has
+  nothing to do with it dims, and **nothing moves**. Tab, a stub and a way
+  out in the dialog also bring it to the middle, at the zoom as it is, since
+  it may be out of sight. Lines run between boxes, so a screen in a group
+  keeps its group's lines, with the boxes at their ends and the screens its
+  card names. A click on nothing clears it.
 - **Open** (a second click or tap on the selected screen, Enter, or the
-  "Open" button) shows the full picture in a `<dialog>` with a link to its
-  card, its ways out (each closes the dialog and selects that screen) and
-  its variants; Esc closes. So a tap on a touch screen selects first, and
-  the dimming is seen.
+  "Open" button, which is always there and disabled with nothing selected)
+  shows the full picture in a `<dialog>` with a link to its card, its ways
+  out (each closes the dialog, selects that screen and puts the focus on
+  it) and its variants; Esc closes.
 - Tab goes through the screens in the flow's order; group boxes and stubs
-  are clicked, not tabbed to. A stub selects its target.
+  are clicked, not tabbed to.
+- Seen small, lines keep their width on the screen and labels are heavier.
+  Labels still shrink with the drawing: at a large flow's fit they're read
+  by zooming.
+- Each tab is kept in the history entry, so Back and a reload return to it;
+  a link to a card (`#id`) shows the document there. Print gives the
+  document.
 - With before-after, changed screens carry a badge.
 
 One SVG a layer: clusters are `<rect>` and a title, nodes `<a
@@ -614,12 +628,13 @@ no finding.
 - 1280 px: the expanded diagram and grid show and the overview doesn't;
   each card has both pictures, or one for a phone-only or desktop-only
   screen.
-- Canvas: only thumbnails requested (counted against `flow-thumbs/`), a full
-  picture only after Open; fit puts every node in the window; the toggle
-  swaps layers and refits; Tab reaches every node in flow order and pans to
-  it; Enter opens; one tap selects and dims, a second opens; at 390 px a
-  two-finger pinch sent with CDP `Input.dispatchTouchEvent` changes the
-  scale.
+- Canvas: only thumbnails requested, each layer its own size's, a full
+  picture only after Open; it opens readable where people begin; Fit puts
+  every node in the window; a click or tap moves nothing and a second in the
+  same place opens; a stub and a way out bring their target to the middle;
+  Tab reaches every node in flow order; Back, reload, resize, print and the
+  zoom limits; at 390 px a two-finger pinch sent with CDP
+  `Input.dispatchTouchEvent` scales about the fingers.
 - Sources: `strip` and `rename` tables; two sources holding one name at
   one size give `shot-conflict`.
 - With `shoot()`: a real run over two test pages; one removed gives

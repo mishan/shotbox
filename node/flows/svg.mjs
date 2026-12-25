@@ -48,7 +48,8 @@ const box = (b, pan) =>
         + ` width="${num(b.picture.w)}" height="${num(b.picture.h)}" preserveAspectRatio="xMidYMin slice"/>` : '';
     const ways = b.ways ? lines(b.ways, b.x + b.ways.x, b.y + b.ways.y, b.w - 2 * b.ways.x) : '';
     const note = b.note ? lines(b.note, b.x + b.note.x, b.y + b.note.y, b.w - 2 * b.note.x) : '';
-    const screen = (b.kind === 'screen' ? ` data-screen="${b.id}"` : '') + (b.in ? ` data-in="${b.in}"` : '');
+    const screen = (b.kind === 'screen' ? ` data-screen="${b.id}"` : '') + (b.in ? ` data-in="${b.in}"` : '')
+        + (b.begin >= 0 ? ` data-begin="${b.begin}"` : '');
     return `<a href="#${b.id}" data-id="${b.id}" class="${names}"${screen}><rect x="${b.x}" y="${b.y}" width="${num(b.w)}" height="${num(b.h)}" rx="8"/>`
         + `${title}${ways}${picture}${note}</a>`;
 };

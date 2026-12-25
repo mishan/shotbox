@@ -15,16 +15,24 @@ export const STYLE = `.tabs, .tools { display: flex; flex-wrap: wrap; gap: 8px; 
 [hidden] { display: none !important }
 button { min-width: 44px; min-height: 44px; font: inherit; color: var(--fg); background: var(--box); border: 1px solid var(--line);
   border-radius: 8px; cursor: pointer }
+button:disabled { opacity: 0.45; cursor: default }
 button[aria-pressed="true"] { border: 2px solid var(--link); font-weight: 700 }
-body.canvas { max-width: none }
-.stage { position: relative; overflow: hidden; height: calc(100dvh - 190px); min-height: 320px; touch-action: none;
+body.canvas { max-width: none; margin: 0; box-sizing: border-box; height: 100dvh; display: flex; flex-direction: column }
+#canvas_ { flex: 1; display: flex; flex-direction: column; min-height: 0 }
+#canvas_ h1 { margin: 0 0 8px; font-size: 1.1rem }
+.stage { position: relative; overflow: hidden; flex: 1; min-height: 320px; touch-action: none;
   cursor: grab; user-select: none; -webkit-user-select: none; border: 1px solid var(--line); border-radius: 8px }
 .stage svg { position: absolute; inset: 0; width: 100%; height: 100% }
 .stage svg.off { display: none }
 .stage a { cursor: pointer }
-.stage a.sel > rect, .stage a:focus-visible > rect { stroke: var(--link); stroke-width: 6 }
-.picking a:not(.lit), .picking path[data-from]:not(.lit), .picking .labels g:not(.lit) { opacity: 0.18 }
-@media (min-width: 1100px) { .narrow { display: none !important } .stage { height: calc(100dvh - 140px) } }
+/* Seen small, a line keeps its width on the screen and a label stays dark. */
+.stage .flow path[data-from] { stroke: var(--fg); vector-effect: non-scaling-stroke }
+.stage .flow .labels text { font-weight: 600 }
+.stage a.sel > rect, .stage a:focus-visible > rect { stroke: var(--link); stroke-width: 3; vector-effect: non-scaling-stroke }
+.stage .flow path.lit { stroke: var(--link); stroke-width: 2.5 }
+.picking a:not(.lit), .picking path[data-from]:not(.lit), .picking .labels g:not(.lit) { opacity: 0.45 }
+@media (min-width: 1100px) { .narrow { display: none !important } }
+@media print { #canvas_, #tabs_ { display: none !important } #doc_ { display: block !important } body.canvas { display: block; height: auto } }
 dialog { box-sizing: border-box; width: min(1320px, 96vw); max-height: 94vh; overflow: auto; padding: 12px; color: var(--fg);
   background: var(--bg); border: 1px solid var(--line); border-radius: 10px }
 dialog::backdrop { background: rgb(0 0 0 / 0.6) }
@@ -39,12 +47,13 @@ export const TABS = '<nav class="tabs" id="tabs_" aria-label="Views" hidden>'
     + '<button type="button" data-tab="doc" aria-pressed="true">Document</button>'
     + '<button type="button" data-tab="canvas" aria-pressed="false">Canvas</button></nav>';
 
-export const board = (drawings) => '<div id="canvas_" hidden>'
+/* `title' is already escaped. */
+export const board = (title, drawings) => `<main id="canvas_" hidden><h1>${title}</h1>`
     + '<div class="tools"><button type="button" data-mode="phone">Phone</button><button type="button" data-mode="wide">Desktop</button>'
     + '<button type="button" id="fit_">Fit</button><button type="button" id="out_" aria-label="Zoom out">-</button>'
-    + '<button type="button" id="in_" aria-label="Zoom in">+</button><button type="button" id="open_" hidden>Open</button>'
+    + '<button type="button" id="in_" aria-label="Zoom in">+</button><button type="button" id="open_" disabled>Open</button>'
     + '<span class="mut narrow">Best on a wide screen.</span></div>'
-    + `<div class="stage" id="stage_" tabindex="0" role="region" aria-label="Canvas: arrow keys pan, plus and minus zoom, 0 fits">${drawings}</div></div>`
+    + `<div class="stage" id="stage_" tabindex="0" role="region" aria-label="Canvas: arrow keys pan, plus and minus zoom, 0 fits">${drawings}</div></main>`
     + '<dialog id="box_" aria-labelledby="title_"><button type="button" id="close_">Close</button><h2 id="title_"></h2>'
     + '<p><a id="card_">Its card</a></p><ul id="ways_"></ul><div class="tools" id="views_"></div><div id="picture_"></div></dialog>';
 
@@ -54,6 +63,8 @@ export const script = () =>
     const $ = (s) => document.querySelector(s), all = (s, e = document) => [...e.querySelectorAll(s)];
     const tabs = $('#tabs_'), doc = $('#doc_'), board = $('#canvas_'), stage = $('#stage_'), box = $('#box_'), opener = $('#open_');
     const wide = matchMedia('(min-width: 1100px)');
+    /* The scale at which a drawing's text can be read. */
+    const READABLE = 0.7;
     let mode = wide.matches ? 'wide' : 'phone', at = { x: 0, y: 0, k: 1 }, picked = null, fitted = false;
     const drawing = () => $(`.flow.canvas-${mode}`);
     const node = (id) => drawing().querySelector(`a[data-id="${id}"]`);
@@ -78,15 +89,34 @@ export const script = () =>
         apply();
     };
 
+    /* A small flow whole; a large one where people begin, its text readable:
+       all of the starts if they can be seen at once, else where the first is. */
+    const begin = () =>
+    {
+        if (whole() >= READABLE)
+            return fit();
+        const box = (r) => ({ x: r.x.baseVal.value, y: r.y.baseVal.value, w: r.width.baseVal.value, h: r.height.baseVal.value });
+        const starts = all('a[data-begin]', drawing()).sort((a, b) => a.dataset.begin - b.dataset.begin)
+            .map((a) => box(a.querySelector('rect'))), [first] = starts;
+        const left = Math.min(...starts.map((s) => s.x)), right = Math.max(...starts.map((s) => s.x + s.w));
+        const top = Math.min(...starts.map((s) => s.y)), foot = Math.max(...starts.map((s) => s.y + s.h));
+        const { x, y, w } = (right - left) * READABLE <= stage.clientWidth && (foot - top) * READABLE <= stage.clientHeight - 16
+            ? { x: left, y: top, w: right - left } : first;
+        at = { x: w * READABLE <= stage.clientWidth ? stage.clientWidth / 2 - (x + w / 2) * READABLE : 16 - x * READABLE,
+            y: 16 - y * READABLE, k: READABLE };
+        apply();
+    };
+
     /* Its own lines, which for a screen in a group are the group's, and the
        boxes at their ends and on its card stay as they are; the rest dims. */
-    const select = (id, center = true) =>
+    const select = (id, center) =>
     {
         picked = id;
         const svg = drawing(), one = id && node(id);
         all('.lit, .sel', svg).forEach((e) => e.classList.remove('lit', 'sel'));
         svg.classList.toggle('picking', !!one);
-        opener.hidden = !one?.classList.contains('screen');
+        /* Never shown or hidden: that could move the drawing under a pointer. */
+        opener.disabled = !one?.classList.contains('screen');
         if (!one)
             return;
         one.classList.add('sel');
@@ -122,7 +152,12 @@ export const script = () =>
         $('#ways_').replaceChildren(...all('ul.out a', card).map((a) =>
         {
             const item = document.createElement('li');
-            item.append(button(a.textContent, () => { box.close(); select(a.hash.slice(1)); }));
+            item.append(button(a.textContent, () =>
+            {
+                box.close();
+                select(a.hash.slice(1), true);
+                node(picked)?.focus({ preventScroll: true });
+            }));
             return item;
         }));
         const show = (view) =>
@@ -154,8 +189,8 @@ export const script = () =>
             delete image.dataset.href;
         }
         all('[data-mode]', board).forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
-        select(picked, false);
-        fit();
+        select(picked);
+        begin();
     };
     /* Tab goes from screen to screen; a group's box and a tag are clicked. */
     for (const a of all('a:not(.screen)', stage))
@@ -165,6 +200,8 @@ export const script = () =>
         board.hidden = name !== 'canvas';
         doc.hidden = !board.hidden;
         document.body.classList.toggle('canvas', !board.hidden);
+        /* For Back and a reload. */
+        history.replaceState(name, '');
         all('button', tabs).forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === name));
         if (!board.hidden && !fitted)
         {
@@ -173,18 +210,17 @@ export const script = () =>
         }
     };
 
-    /* A tap or a click selects; on what is selected, it opens. */
+    /* A tap or a click selects; on what is selected, it opens. Only a stub,
+       which is a way to somewhere else, moves the drawing. */
     const act = (a, again) =>
     {
         if (!a)
             select(null);
-        else if (a.dataset.to && !a.dataset.from)
-            return;
         else if (a.classList.contains('stub'))
-            select(a.dataset.to);
+            select(a.dataset.to, true);
         else if (a.classList.contains('screen') && (again || picked === a.dataset.id))
         {
-            select(a.dataset.id, false);
+            select(a.dataset.id);
             open(a.dataset.id);
         }
         else
@@ -195,8 +231,10 @@ export const script = () =>
     {
         e.preventDefault();
         const r = stage.getBoundingClientRect();
-        /* A trackpad pinch arrives as a wheel with ctrlKey and much smaller steps. */
-        zoom(Math.exp(-e.deltaY * (e.deltaMode ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+        /* A trackpad pinch arrives as a wheel with ctrlKey and much smaller
+           steps. A mouse's wheel with Ctrl held has large ones, so they're cut. */
+        const d = e.deltaY * (e.deltaMode ? 16 : 1);
+        zoom(Math.exp(-(e.ctrlKey ? Math.max(-25, Math.min(25, d)) * 0.01 : d * 0.0015)), e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
     const fingers = new Map();
     let moved = 0, pressed = null;
@@ -225,7 +263,11 @@ export const script = () =>
         fingers.set(e.pointerId, e);
         if (other)
         {
+            /* The fingers come one at a time: what was between them is taken to
+               where their middle is now, then scaled about it. */
             const r = stage.getBoundingClientRect(), before = Math.hypot(was.clientX - other.clientX, was.clientY - other.clientY);
+            at.x += dx / 2;
+            at.y += dy / 2;
             zoom(Math.hypot(e.clientX - other.clientX, e.clientY - other.clientY) / (before || 1),
                 (e.clientX + other.clientX) / 2 - r.left, (e.clientY + other.clientY) / 2 - r.top);
         }
@@ -254,7 +296,7 @@ export const script = () =>
         if (e.target.matches('a.screen:focus-visible'))
         {
             stage.scrollTo(0, 0);
-            select(e.target.dataset.id);
+            select(e.target.dataset.id, true);
         }
     });
     stage.addEventListener('keydown', (e) =>
@@ -298,8 +340,34 @@ export const script = () =>
         box.close();
         tab('doc');
     };
+    /* A window resized or turned keeps what was in its middle there. */
+    let size = null;
+    new ResizeObserver(() =>
+    {
+        const { clientWidth: w, clientHeight: h } = stage;
+        if (!w)
+            return;
+        if (size)
+        {
+            at.x += (w - size.w) / 2;
+            at.y += (h - size.h) / 2;
+            apply();
+        }
+        size = { w, h };
+    }).observe(stage);
+    /* A link to a card, from anywhere, shows it. */
+    addEventListener('hashchange', () =>
+    {
+        const card = location.hash && document.getElementById(location.hash.slice(1));
+        if (card && doc.contains(card))
+        {
+            box.close();
+            tab('doc');
+            card.scrollIntoView();
+        }
+    });
     /* A link to a card, and a phone, get the document. */
     tabs.hidden = false;
-    if (wide.matches && !location.hash)
+    if (history.state ? history.state === 'canvas' : wide.matches && !location.hash)
         tab('canvas');
 };
