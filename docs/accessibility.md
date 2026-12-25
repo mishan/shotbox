@@ -717,7 +717,11 @@ and later's, whose text is measured where it's found
   what it draws. The color most of its bounds are is the background, and the
   third pixel in order of contrast against it is the text: an
   antialiased glyph's core reaches its color, though a thin stroke
-  seldom draws three pixels of one color. At least 4.5:1 (`--text`).
+  seldom draws three pixels of one color. An underline or strikethrough
+  is in that box too, so one drawn in a color of its own
+  (`text-decoration-color`), with more contrast than the glyphs and 3
+  pixels or more of it, is taken for the text's: faint text can pass
+  under a darker underline. At least 4.5:1 (`--text`).
   Large text, 18pt or 14pt bold, is found by its font, run by run, as
   GTK and Chromium say it, all of it large (GTK 4 says sizes in whole
   pixels, rounded down, so 14pt, 18.67px, said as 18, is taken as up to
