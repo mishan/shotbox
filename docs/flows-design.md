@@ -238,6 +238,7 @@ The sizes `expect` names are required; others found are shown as variants
 | `shot-conflict` | error | a `shot` equal to another screen's id or picture name, or two sources with one name at one size and no `source` to choose |
 | `empty-group` | error | a group with no screens |
 | `dense` | warning | the phone diagram has over 30 boxes |
+| `heavy-thumbs` | warning | the thumbnails weigh over 8 MB; names the biggest. From `flows()`, which makes them, not the check |
 
 Arrows to a screen itself or to its own group are allowed and listed on its
 card, not drawn. One to its own group is a way out if the group has another
@@ -250,7 +251,7 @@ capture script would produce (section 13).
 
 ## 7. The output: three views on one page
 
-One folder: `index.html`, `flow-pictures/`, `thumbs/`. The page has two tabs, **Document** and **Canvas**. The document is plain
+One folder: `index.html`, `flow-pictures/`, `flow-thumbs/`. The page has two tabs, **Document** and **Canvas**. The document is plain
 HTML and works without script; the Canvas tab needs script and is hidden
 without it. A CSP built by the shared page shell, as before-and-after's is
 (`default-src 'none'`, style and script pinned by hash, `img-src 'self'
@@ -281,7 +282,7 @@ says under its title how many arrows reach it as stubs: "11 ways in", or
 "+3 ways in" where lines arrive too. A box where people come in has a
 heavier border.
 
-A card: the `phone` thumbnail from `thumbs/` (`loading="lazy"`; tap for
+A card: the `phone` thumbnail from `flow-thumbs/` (`loading="lazy"`; tap for
 the full picture), title, `about`, "Shown on phones only" when `widths`
 excludes the wide width, its ways out as "say -> target" links, **"Comes
 from"** (incoming arrows, folded after five), variant links (Dark, Wide,
@@ -304,7 +305,7 @@ The same page, by media query, no script:
   showing the `wide` and `phone` thumbnails side by side, then the text. A
   phone-only screen shows one picture; so does a desktop-only one.
 
-Cards use `thumbs/` with `loading="lazy"`, so a phone never fetches the
+Cards use `flow-thumbs/` with `loading="lazy"`, so a phone never fetches the
 wide pictures the media query hides, and nobody fetches a full picture
 until it's opened.
 
@@ -312,41 +313,63 @@ until it's opened.
 
 The screenshots themselves as nodes on a surface to pan and zoom, groups
 as clusters with their screens in a grid, labeled arrows between clusters
-(and from `overview` screens), merged as above.
-- **Fit to screen** on load and on a button; wheel and trackpad pinch
-  zoom, touch pinch, `+`/`-` buttons; drag to pan; keys: arrows pan,
-  `+`/`-` zoom, `0` fits.
+(and from `overview` screens), merged as above. It's what opens at 1100 px
+and wider, unless the address names a card (`#id`) or the tab was left on
+the document. Its view is a `main` with the flow's title as its `h1`.
+- **It opens where people begin**, at 0.7 of natural size, so that titles
+  and labels can be read: the screens `start` names if they can all be seen
+  at once, else the first of them. A flow that fits whole at that size is
+  fitted. **Fit** (and `0`) shows everything.
+- Wheel and trackpad pinch zoom (a step is capped, so a mouse's wheel with
+  Ctrl doesn't leap), touch pinch and two-finger pan, `+`/`-` buttons; drag
+  to pan; keys: arrows pan, `+`/`-` zoom. A resize or rotation keeps what
+  was in the middle there.
 - **Phone / desktop toggle**: nodes show the `phone` or `wide` thumbnail.
   Each has its own layout, computed at build time since sizes differ; the
-  toggle swaps the layer and refits. Opens on phone pictures under 1100 px.
-- **Select a node** (click, tap, or Tab): it's centered, its arrows in and
-  out stay dark and the rest dim; Tab focus pans to the node, with the
-  same centering. **Open** (a second click or tap on the selected
-  node, Enter, or its "Open" button) shows the full picture in a
-  `<dialog>` with links to its card, its ways out (each selects that node)
-  and its variants; Esc closes. So a tap on a touch screen selects first,
-  and the dimming is seen.
+  toggle shows the other layer as it opens. Opens on phone pictures under
+  1100 px. A screen with one of the two shows that one on both.
+- **Select a screen** with a click or tap: it's highlighted and what has
+  nothing to do with it dims, and **nothing moves**. Tab, a stub and a way
+  out in the dialog also bring it to the middle, at the zoom as it is, since
+  it may be out of sight. Lines run between boxes, so a screen in a group
+  keeps its group's lines, with the boxes at their ends and the screens its
+  card names. A click on nothing clears it.
+- **Open** (a second click or tap on the selected screen, Enter, or the
+  "Open" button, which is always there and disabled with nothing selected)
+  shows the full picture in a `<dialog>` with a link to its card, its ways
+  out (each closes the dialog, selects that screen and puts the focus on
+  it) and its variants; Esc closes.
+- Tab goes through the screens in the flow's order; group boxes and stubs
+  are clicked, not tabbed to.
+- Seen small, lines keep their width on the screen and labels are heavier.
+  Labels still shrink with the drawing: at a large flow's fit they're read
+  by zooming.
+- Each tab is kept in the history entry, so Back and a reload return to it;
+  a link to a card (`#id`) shows the document there. Print gives the
+  document.
 - With before-after, changed screens carry a badge.
 
-One SVG: clusters are `<rect>` and a title, nodes `<a><image
-href="thumbs/...">` with a caption, arrows `<path>` with a `<text>` label;
-pan and zoom transform one `<g>`, with a little code of its own (wheel,
-`ctrlKey` trackpad pinch, pointer drag, two-pointer pinch, fit, center on
-a node).
+One SVG a layer: clusters are `<rect>` and a title, nodes `<a
+data-screen><image href="flow-thumbs/...">` with a caption, arrows `<path>`
+with a `<text>` label; pan and zoom transform one `<g>`, with a little code
+of its own (wheel, `ctrlKey` trackpad pinch, pointer drag, two-pointer
+pinch, fit, center on a node). The dialog reads what it shows from the
+screen's card. The script is `canvas.mjs`'s, inline and pinned by hash.
 
 **On phones** the Document tab is the default; the Canvas tab says "best
 on a wide screen" but works: phone pictures, fitted, touch pan and pinch,
 the dialog showing the full picture at screen width.
 
-**Many large pictures.** Nodes never load full pictures. Each used view
-gets one thumbnail at build time, cropped from the top to its viewport's
-shape (width by the `height` `views.json` records, 900 by default; a
-hand-made picture by its own width at 16:9 for wide, 9:19.5 for phone),
-half size, encoded at 2x so it stays sharp to 200% zoom, as WebP by the
-shared encoder (`smaller()`, given scale and crop). A flow of 60 screens at two widths: about 120
-thumbnails, at roughly 15-25 KB, about 2-3 MB. Past 200% zoom they
-soften; that is the point to open one. Over 8 MB of thumbnails warns,
-naming the biggest.
+**Many large pictures.** Nodes never load full pictures, and a layer's
+thumbnails are asked for when it's first seen. Each view a card shows gets
+one thumbnail at build time, cropped from the top to its viewport's shape
+(width by the `height` `views.json` records, 900 by default; a hand-made
+picture by its own width at 16:9 for wide, 9:19.5 for phone), no wider than
+440 px for a phone's and 840 px for a wide one, twice what a node draws it
+at, as WebP. `thumbs.mjs` encodes them in the browser flows is given, until
+the shared encoder (`smaller()`, slice 1) takes scale and crop. A flow of 67
+screens at two widths made 120 thumbnails of 3 MB. Over 8 MB warns, naming
+the biggest.
 
 ### 7.4 Layout: dagre
 
@@ -454,10 +477,10 @@ flows-out/<feature>/
   before/        shoot() of main (only for a PR)
   shots/         shoot() of this build
   before-after/  beforeAfter(before, shots)
-  doc/           flows(): index.html, pictures/, thumbs/
+  doc/           flows(): index.html, flow-pictures/, flow-thumbs/
 ```
 flows deletes only its own entries in `out` (index.html, flow-pictures/,
-thumbs/), refuses an index.html it didn't write, and refuses an `out` that
+flow-thumbs/), refuses an index.html it didn't write, and refuses an `out` that
 is, holds, or sits inside a source or the before-after folder, or a flow
 file under what it replaces. One run at a time may write an `out`.
 
@@ -605,12 +628,13 @@ no finding.
 - 1280 px: the expanded diagram and grid show and the overview doesn't;
   each card has both pictures, or one for a phone-only or desktop-only
   screen.
-- Canvas: only thumbnails requested (counted against `thumbs/`), a full
-  picture only after Open; fit puts every node in the window; the toggle
-  swaps layers and refits; Tab reaches every node in flow order and pans to
-  it; Enter opens; one tap selects and dims, a second opens; at 390 px a
-  two-finger pinch sent with CDP `Input.dispatchTouchEvent` changes the
-  scale.
+- Canvas: only thumbnails requested, each layer its own size's, a full
+  picture only after Open; it opens readable where people begin; Fit puts
+  every node in the window; a click or tap moves nothing and a second in the
+  same place opens; a stub and a way out bring their target to the middle;
+  Tab reaches every node in flow order; Back, reload, resize, print and the
+  zoom limits; at 390 px a two-finger pinch sent with CDP
+  `Input.dispatchTouchEvent` scales about the fingers.
 - Sources: `strip` and `rename` tables; two sources holding one name at
   one size give `shot-conflict`.
 - With `shoot()`: a real run over two test pages; one removed gives
@@ -659,8 +683,8 @@ shotbox slices reference mishan/shotbox#403.
 | 2 | shotbox | before-after `report.json` and slug anchors | 1 | 200 |
 | 3 | shotbox | (built) `node/flows/`: model, schema, sources and both folder kinds, every check, `checkFlow`, `shotbox-flows --check`, the `shotbox/flows` export; check table, removal invariant, boundary test, CLI exits | none | 1,300 |
 | 4 | shotbox | (built) layout: cluster grids, dagre, the four layouts, measuring; SVG drawing; geometry property test | 3 | 800 |
-| 5 | shotbox | (built, without thumbnails) phone document, `flows()`, CLI writing; link, escape, determinism and 390 px tests | 4 | 1,100 |
-| 6 | shotbox | desktop document (expanded diagram, card grid) and the canvas tab (pan and zoom layers, select and open, dialog); 1280 and canvas tests; docs/node.md, CHANGELOG; npm release | 5 | 1,200 |
+| 5 | shotbox | (built) phone document, `flows()`, CLI writing; link, escape, determinism and 390 px tests | 4 | 1,100 |
+| 6 | shotbox | (built, but for the npm release) desktop document (expanded diagram, card grid) and the canvas tab (pan and zoom layers, select and open, dialog); 1280 and canvas tests; docs/node.md, CHANGELOG; npm release | 5 | 1,200 |
 | 7 | shotbox | before-after marks and links in all three views | 2, 6 | 350 |
 
 Slice 3 doesn't wait for 1 or 2.

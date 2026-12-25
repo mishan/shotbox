@@ -24,6 +24,12 @@ import { readShots, sourcesOf } from './flows/shots.mjs';
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const line = ({ code, level, where, message }) => `${where ? `${where}: ` : ''}${code}: ${message}${level === 'warning' ? ' (warning)' : ''}`;
 
+const report = (summary, { errors, warnings }) =>
+{
+    const found = `${count(errors.length, 'error')}, ${count(warnings.length, 'warning')}`;
+    return [summary ? `${summary}: ${found}` : `${found}; nothing else was checked`, ...errors.map(line), ...warnings.map(line)].join('\n');
+};
+
 const examine = async (flow, shots, draft) =>
 {
     const labels = sourcesOf(shots).map((s) => s.label);
@@ -36,13 +42,8 @@ const examine = async (flow, shots, draft) =>
         /* What a flow of the wrong shape names can't be followed. */
         : { errors: model.findings.map((f) => ({ ...f, level: 'error' })), warnings: [], screens: 0, arrows: 0, inferred: 0 };
 
-    const found = `${count(errors.length, 'error')}, ${count(warnings.length, 'warning')}`;
     const summary = `${count(screens, 'screen')}, ${count(arrows, 'arrow')} (${inferred} inferred)`;
-    const text = [
-        model.flow ? `${summary}: ${found}` : `${found}; nothing else was checked`,
-        ...errors.map(line),
-        ...warnings.map(line),
-    ].join('\n');
+    const text = report(model.flow && summary, { errors, warnings });
     return { flow: model.flow, pictures, labels, summary, result: { errors, warnings, screens, arrows, text } };
 };
 
@@ -71,9 +72,12 @@ const within = (a, b) =>
     return way !== '..' && !way.startsWith(`..${path.sep}`) && !path.isAbsolute(way);
 };
 
-/* The pictures' folder, named so that nobody has one by accident, and how a
+/* The pictures' folders, named so that nobody has one by accident, and how a
    page of ours starts: nothing else in `out' is ever removed. */
-const PICTURES = 'flow-pictures';
+const PICTURES = 'flow-pictures', THUMBS = 'flow-thumbs';
+/* The widest a thumbnail of each view is, and what they may weigh in all. */
+const THUMB_PX = { phone: 440, wide: 840 };
+const HEAVY_BYTES = 8 * 1024 * 1024;
 const MARK = '<!doctype html>\n<!-- shotbox-flows page -->\n';
 
 const ours = async (index) =>
@@ -92,8 +96,8 @@ const ours = async (index) =>
 
 /* A page in `out'. An earlier one goes first, so that no failure leaves it
    standing for this run; then the pictures, then the page, under another name
-   until it's whole. `make()' gives { html, files: [[name, from]] }, or null
-   for no page. Returns the bytes written. */
+   until it's whole. `make()' gives { html, files: [[name, bytes or the file
+   to copy]] }, or null for no page. Returns the bytes written. */
 const writePage = async (out, make) =>
 {
     const index = path.join(out, 'index.html'), part = path.join(out, `.index.html.${randomUUID()}.part`);
@@ -104,14 +108,16 @@ const writePage = async (out, make) =>
     if (!made)
         return 0;
 
-    const pictures = path.join(out, PICTURES);
-    await fs.rm(pictures, { recursive: true, force: true });
-    await fs.mkdir(pictures, { recursive: true });
+    for (const folder of [PICTURES, THUMBS])
+    {
+        await fs.rm(path.join(out, folder), { recursive: true, force: true });
+        await fs.mkdir(path.join(out, folder), { recursive: true });
+    }
     let bytes = 0;
     for (const [name, from] of made.files)
     {
-        const body = await fs.readFile(from);
-        await fs.writeFile(path.join(pictures, name), body);
+        const body = typeof from === 'string' ? await fs.readFile(from) : from;
+        await fs.writeFile(path.join(out, name), body);
         bytes += body.length;
     }
     const page = made.html.replace('<!doctype html>\n', MARK);
@@ -151,8 +157,13 @@ export async function flows (browser, flow, { shots, draft = false, out, version
     }
     /* By the system's own reading of it: a `..' after a link leads elsewhere
        than the letters say. */
-    if (typeof flow === 'string' && within(await fs.realpath(flow).catch(() => path.resolve(flow)), path.join(at, PICTURES)))
-        throw new TypeError(`flows: the flow file ${flow} is in ${PICTURES}, which each run replaces`);
+    if (typeof flow === 'string')
+    {
+        const file = await fs.realpath(flow).catch(() => path.resolve(flow));
+        const replaced = [PICTURES, THUMBS].find((folder) => within(file, path.join(at, folder)));
+        if (replaced)
+            throw new TypeError(`flows: the flow file ${flow} is in ${replaced}, which each run replaces`);
+    }
 
     let result;
     const bytes = await writePage(at, async () =>
@@ -163,35 +174,70 @@ export async function flows (browser, flow, { shots, draft = false, out, version
         if (result.errors.length)
             return null;
 
-        const taken = new Set(), files = [], copied = new Map();
+        /* They load dagre, which is why they're loaded here. */
+        const [{ layouts, measurer }, { svg }, { render, choose, views }, { thumbnails }] = await Promise.all(
+            [import('./flows/layout.mjs'), import('./flows/svg.mjs'), import('./flows/doc.mjs'), import('./flows/thumbs.mjs')]);
+        const sizes = views(model);
+        const taken = new Set(), files = [], copied = new Map(), shown = [], wanted = [];
         for (const [screen, found] of pictures)
-            copied.set(screen, found.map((p) =>
+        {
+            const own = found.map((p) =>
             {
                 /* A views.json may say anything for a theme. */
                 const stem = `${p.name}-${p.width}-${p.theme}${p.textSize === 100 ? '' : `-text${p.textSize}`}`.replace(/[^a-z0-9-]+/g, '_');
-                const type = path.extname(p.path).toLowerCase();
-                let name = stem + type;
+                let name = stem;
                 for (let n = 2; taken.has(name); n++)
-                    name = `${stem}_${n}${type}`;
+                    name = `${stem}_${n}`;
                 taken.add(name);
-                files.push([name, p.path]);
-                return { ...p, width: Number(p.width), href: `${PICTURES}/${name}` };
-            }));
+                const href = `${PICTURES}/${name}${path.extname(p.path).toLowerCase()}`;
+                files.push([href, p.path]);
+                return { ...p, width: Number(p.width), href, stem: name };
+            });
+            copied.set(screen, own);
+            const { first, second } = choose(own, sizes);
+            for (const p of [first, second].filter(Boolean))
+            {
+                const wide = p.width === sizes.wide.width;
+                const tall = p.height ?? Math.round(wide ? p.width * 9 / 16 : p.width * 19.5 / 9);
+                wanted.push({ from: p.path, ratio: p.width / tall, most: THUMB_PX[wide ? 'wide' : 'phone'] });
+                shown.push({ screen, picture: p });
+            }
+        }
+        const made = await thumbnails(browser, wanted);
+        made.forEach(({ body, w, h }, n) =>
+        {
+            const { picture } = shown[n];
+            picture.thumb = { href: `${THUMBS}/${picture.stem}.webp`, w, h };
+            files.push([picture.thumb.href, body]);
+        });
+        const heavy = made.reduce((all, t) => all + t.body.length, 0);
+        if (heavy > HEAVY_BYTES)
+        {
+            const biggest = made.map((t, n) => [shown[n].screen, t.body.length]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+            result.warnings.push({ code: 'heavy-thumbs', level: 'warning', where: null,
+                message: `the thumbnails weigh ${(heavy / 1024 / 1024).toFixed(1)} MB; the biggest are of ${[...new Set(biggest.map(([s]) => s))].join(', ')}` });
+            result.text = report(summary, result);
+        }
 
-        /* They load dagre, which is why they're loaded here. */
-        const [{ layouts, measurer }, { svg }, { render }] = await Promise.all(
-            [import('./flows/layout.mjs'), import('./flows/svg.mjs'), import('./flows/doc.mjs')]);
+        /* A screen's picture on the canvas: the wide one where there is one. */
+        const image = (id, mode) =>
+        {
+            const { first, second } = choose(copied.get(id) ?? [], sizes);
+            const thumb = (mode === 'wide' && second || first)?.thumb;
+            return thumb ? { href: thumb.href, ratio: thumb.w / thumb.h } : null;
+        };
         const ruler = await measurer(browser);
-        let overview;
+        let all;
         try
         {
-            ({ overview } = await layouts(model, { measure: ruler.measure, kinds: ['overview'] }));
+            all = await layouts(model, { measure: ruler.measure, image });
         }
         finally
         {
             await ruler.close();
         }
-        return { files, html: render({ flow: model, pictures: copied, labels, drawing: svg(overview), width: overview.width,
+        const drawings = Object.fromEntries(Object.entries(all).map(([kind, l]) => [kind, svg(l, { pan: kind.startsWith('canvas') })]));
+        return { files, html: render({ flow: model, pictures: copied, labels, drawings, width: all.overview.width,
             summary, warnings: result.warnings, version, date }) };
     });
     return { ...result, index: result.errors.length ? null : path.join(out, 'index.html'), bytes, ms: Date.now() - started };
