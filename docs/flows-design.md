@@ -2,8 +2,8 @@
 
 Status: design. Tier: service (a library others use; no money, accounts or
 player data; screenshots are of made-up data). Tracked in
-mishan/shotbox#403. Slice 3 of section 14, the flow file and its checks, is
-built; the rest isn't.
+mishan/shotbox#403. Slices 3 and 4 of section 14, the flow file with its
+checks and the layout with its drawing, are built; the rest isn't.
 
 **Decided** (not open):
 - It is built in shotbox, as its own module with no dependency on sealed
@@ -260,10 +260,12 @@ line of groups; one section per group, one card per screen in flow order;
 the questions.
 
 The overview draws every group as one box, except screens listed in
-`overview`, which break out and are drawn alone; arrows run between boxes,
-those between the same two boxes with the same label merge into one, and
-arrows inside one box aren't drawn. Boxes link to their group's section or
-screen's card.
+`overview`, which break out and are drawn alone. A group all of whose
+screens break out is drawn only if an arrow names it. Arrows run between
+boxes: those from one box to another, of one `by` and alike in `inferred`,
+are one line, which says each of their labels (past three, two and "+ N
+more"). Arrows inside one box aren't drawn. Boxes link to their group's
+section or screen's card.
 
 A card: the `phone` thumbnail from `thumbs/` (`loading="lazy"`; tap for
 the full picture), title, `about`, "Shown on phones only" when `widths`
@@ -341,16 +343,25 @@ document needs no script.
 The model that makes a large flow
 readable: **a cluster is one node to the layout**, sized to hold its
 screens in a grid (columns chosen to keep it near square); arrows attach to
-clusters, or to screens listed in `overview`; parallel arrows with the
-same label merge. Such a flow then lays out its groups and broken-out screens
+clusters, or to screens listed in `overview`, and merge as in 7.1. Such a flow then lays out its groups and broken-out screens
 rather than every screen and arrow. Only the grid inside a cluster is ours (rows and columns
 of equal cells: a few lines, not a layout engine).
 
 **`@dagrejs/dagre`** (MIT, the maintained fork) for the graph of clusters
-and broken-out screens: layered, top to bottom, cycles reversed for layout
-(the many arrows back to Ready), edge labels as sized dummy nodes so they
-don't sit on boxes, deterministic for the same input order. It was tried on this model
-on a flow of that size.
+and broken-out screens: layered, top to bottom, edge labels and long arrows
+as dummy nodes, so room is kept for both, deterministic for the same input
+order. It was tried on this model on a flow of that size.
+
+What it doesn't do, and `layout.mjs` does:
+- *Put the start at the top.* It can't be told where people come in, and
+  with many arrows back the start can end up in the middle or at the
+  bottom. Boxes are ordered by their fewest arrows from `start`, and an
+  arrow that goes back up is handed to dagre turned round.
+- *Route lines.* Its points, joined, cut the corners of boxes. A line runs
+  straight through each row of boxes at dagre's x for it, goes through its
+  label, and slants only between rows.
+- *Keep lines apart.* Nothing does: many arrows into one box run close
+  together and cross. Merging is what keeps their number down.
 
 Considered:
 - **elkjs** (EPL-2.0 OR GPL-3.0-or-later, per its package.json): better
@@ -369,7 +380,10 @@ Considered:
 Chromium flows is given, with the page's font stack; lines wrap at a fixed
 width. Each label line also gets `textLength` with
 `lengthAdjust="spacingAndGlyphs"` as a guard, so a reader's wider font
-squeezes rather than overflows. Output is byte-identical for the same
+squeezes rather than overflows. A label has a background, so a line passing
+under it doesn't strike it out. A thumbnail is cut from the top to its
+viewport's shape, and a phone's picture on a wide card stays as wide as a
+phone's card. Output is byte-identical for the same
 inputs on the same machine and browser, the promise before-and-after makes.
 
 **Readability on a phone.** The overview's `viewBox` scales to the screen
@@ -546,7 +560,9 @@ no finding.
 - *Layout geometry* (fast-check, 100 runs, flows up to 60 screens, 8
   groups, 150 arrows, plus the fixtures; under a minute): no two boxes overlap;
   every cluster holds its screens; every arrow starts on its source's
-  border and ends on its target's; every label lies inside the SVG.
+  border, ends on its target's, goes through no box and comes to its label;
+  no label is over a box or another label; everything lies inside the SVG;
+  no arrow of the flow is left out.
 - *Text fits*: pages rendered with the default font and a forced wide one
   (DejaVu Sans); every label's box lies inside its node. Seen failing by
   removing the `textLength` guard and forcing the wide font.
@@ -622,7 +638,7 @@ shotbox slices reference mishan/shotbox#403.
 | 1 | shotbox | shared pieces moved out of before-after with no change in behavior: `page-kit.mjs`, `variants.mjs` (taking over `node/flows/variants.mjs`, with its table test); `smaller()` scale and crop; `ShootPage.widths`/`themes` with a test | #404 merged | 500 |
 | 2 | shotbox | before-after `report.json` and slug anchors | 1 | 200 |
 | 3 | shotbox | (built) `node/flows/`: model, schema, sources and both folder kinds, every check, `checkFlow`, `shotbox-flows --check`, the `shotbox/flows` export; check table, removal invariant, boundary test, CLI exits | none | 1,300 |
-| 4 | shotbox | layout: cluster grids, dagre, the four layouts, measuring; SVG drawing; geometry property test | 3 | 800 |
+| 4 | shotbox | (built) layout: cluster grids, dagre, the four layouts, measuring; SVG drawing; geometry property test | 3 | 800 |
 | 5 | shotbox | phone document, thumbnails, `flows()`, CLI writing; link, escape, determinism and 390 px tests | 4 | 1,100 |
 | 6 | shotbox | desktop document (expanded diagram, card grid) and the canvas tab (pan and zoom layers, select and open, dialog); 1280 and canvas tests; docs/node.md, CHANGELOG; npm release | 5 | 1,200 |
 | 7 | shotbox | before-after marks and links in all three views | 2, 6 | 350 |

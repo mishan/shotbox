@@ -1,0 +1,345 @@
+/*
+ * Copyright (C) 2026 Misha Nasledov <misha@nasledov.com>
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+/*
+ * layout.mjs -- where a flow's boxes, arrows and labels go, in each of its
+ * four drawings. dagre ranks the boxes, orders them and keeps room for lines
+ * and labels; the grid inside a group, which way round the ranking goes and
+ * the lines themselves are ours.
+ */
+
+import dagre from '@dagrejs/dagre';
+
+export const FONT = 'system-ui, sans-serif';
+export const LINE = 1.3;
+/* A diagram's label is cut past this many characters, and a line says no more
+   than this many. */
+const LABEL_CHARS = 40, LABELS = 3;
+/* Around the whole, and how far past a row of boxes a line stays straight. */
+const MARGIN = 16, CLEAR = 10;
+/* An arrow ends at least so far from its box's corner. */
+const INSET = 12;
+/* A phone's picture on a wide card is no wider than a phone's card. */
+const PHONE_W = 220;
+
+/* `card' is a screen's width; `open' draws the screens inside their groups and
+   `shots' draws their pictures. */
+const KINDS = {
+    overview: { card: 150, head: 14, title: 14, label: 12, wrap: 130, pad: 8, gap: 10, nodesep: 24, ranksep: 56 },
+    expanded: { open: true, card: 160, head: 18, title: 14, label: 13, wrap: 140, pad: 14, gap: 12, nodesep: 36, ranksep: 64 },
+    'canvas-phone': { open: true, shots: 'phone', ratio: 9 / 19.5, card: PHONE_W, head: 40, title: 18, label: 24, wrap: 260, pad: 24, gap: 20, nodesep: 60, ranksep: 90 },
+    'canvas-wide': { open: true, shots: 'wide', ratio: 16 / 9, card: 420, head: 40, title: 20, label: 24, wrap: 260, pad: 24, gap: 20, nodesep: 60, ranksep: 90 },
+};
+export const LAYOUTS = Object.keys(KINDS);
+
+/* Text widths as the browser that draws them has them. */
+export const measurer = async (browser) =>
+{
+    const page = await browser.newPage();
+    return {
+        measure: (texts, font) => page.evaluate(([texts, font]) =>
+        {
+            const pen = document.createElement('canvas').getContext('2d');
+            pen.font = font;
+            return texts.map((t) => pen.measureText(t).width);
+        }, [texts, font]),
+        close: () => page.close(),
+    };
+};
+
+/* `text' in lines no wider than `max', each with its width: a drawing holds a
+   line to that, whatever font it's read with. */
+const wrapper = (measure) => async (text, size, max, weight = 400) =>
+{
+    const font = `${weight} ${size}px ${FONT}`;
+    const words = text.split(/\s+/).filter(Boolean);
+    const [space, ...widths] = await measure([' ', ...words], font);
+    const parts = [];
+    for (const [n, word] of words.entries())
+    {
+        if (widths[n] <= max)
+        {
+            parts.push([word, widths[n], true]);
+            continue;
+        }
+        const chars = [...word], each = await measure(chars, font);
+        let piece = '', wide = 0;
+        chars.forEach((c, i) =>
+        {
+            if (piece && wide + each[i] > max)
+            {
+                parts.push([piece, wide, piece.length + i === chars.length]);
+                piece = '';
+                wide = 0;
+            }
+            piece += c;
+            wide += each[i];
+        });
+        parts.push([piece, wide, false]);
+    }
+    const lines = [];
+    let line = '', used = 0;
+    for (const [part, width] of parts)
+        if (line && used + space + width <= max)
+        {
+            line += ` ${part}`;
+            used += space + width;
+        }
+        else
+        {
+            if (line)
+                lines.push(line);
+            line = part;
+            used = width;
+        }
+    if (line)
+        lines.push(line);
+    const final = await measure(lines, font);
+    const set = lines.map((t, n) => ({ text: t, width: Math.min(final[n], max) }));
+    return { lines: set, size, weight, w: Math.max(0, ...set.map((l) => l.width)), h: set.length * size * LINE };
+};
+
+/* The boxes of one drawing and the arrows between them, unplaced. */
+const graph = (flow, spec) =>
+{
+    const broken = new Set(flow.overview), boxOf = new Map(), titles = new Map();
+    for (const g of flow.groups)
+    {
+        titles.set(g.id, g.title);
+        for (const s of g.screens)
+        {
+            titles.set(s.id, s.title);
+            boxOf.set(s.id, broken.has(s.id) ? s.id : g.id);
+        }
+    }
+    const plain = (text) => text.replace(/\[\[([^[\]]*)\]\]/g, (_, id) => titles.get(id));
+    const labelOf = (a) =>
+    {
+        const said = [...plain(a.short ?? a.say)];
+        const cut = said.length > LABEL_CHARS ? `${said.slice(0, LABEL_CHARS - 3).join('').trimEnd()}...` : said.join('');
+        return a.inferred ? `${cut} (inferred)` : cut;
+    };
+
+    /* Those from one box to another are one line, which says each of theirs:
+       a line for each is more than can be followed. */
+    const arrows = new Map();
+    for (const g of flow.groups)
+        for (const s of g.screens)
+            for (const a of [...s.go ?? [], ...g.go ?? []])
+            {
+                const from = boxOf.get(s.id), to = boxOf.get(a.to) ?? a.to;
+                if (a.diagram === false || from === to)
+                    continue;
+                const arrow = { from, to, by: a.by ?? 'user', inferred: a.inferred === true };
+                const key = JSON.stringify(arrow);
+                if (!arrows.has(key))
+                    arrows.set(key, { ...arrow, says: new Set() });
+                arrows.get(key).says.add(labelOf(a));
+            }
+
+    const ends = new Set([...arrows.values()].flatMap((a) => [a.from, a.to]));
+    const boxes = flow.groups.flatMap((g) =>
+    {
+        const screen = (s) => ({ ...s, kind: 'screen', tone: s.tone ?? g.tone });
+        const within = g.screens.filter((s) => !broken.has(s.id));
+        /* A group whose screens all stand alone has nothing to show, unless
+           an arrow names it. */
+        const own = within.length || ends.has(g.id)
+            ? [{ id: g.id, kind: 'group', title: g.title, tone: g.tone, screens: spec.open ? within.map(screen) : [] }] : [];
+        return [...own, ...g.screens.filter((s) => broken.has(s.id)).map(screen)];
+    });
+    return { boxes, plain, arrows: [...arrows.values()].map(({ says, ...a }) =>
+        ({ ...a, says: says.size > LABELS ? [...[...says].slice(0, LABELS - 1), `+ ${says.size - LABELS + 1} more`] : [...says] })) };
+};
+
+/* A screen's card, with its parts measured from its own corner. */
+const card = async (s, spec, wrap, image, plain) =>
+{
+    const pad = 8;
+    const title = await wrap(s.title, spec.title, spec.card - 2 * pad, 700);
+    const box = { id: s.id, kind: 'screen', tone: s.tone, unreached: s.unreached !== undefined, w: spec.card, h: title.h + 2 * pad,
+        title: { ...title, x: pad, y: pad }, picture: null, note: null };
+    if (!spec.shots)
+        return box;
+    const shot = image(s.id, spec.shots);
+    if (shot)
+    {
+        const ratio = shot.ratio ?? spec.ratio, w = ratio < 1 ? Math.min(PHONE_W, spec.card) : spec.card;
+        box.picture = { href: shot.href, x: (spec.card - w) / 2, y: box.h, w, h: w / ratio };
+        box.h += box.picture.h;
+    }
+    else
+    {
+        const note = await wrap(plain(s.noShot ?? 'No picture'), spec.title, spec.card - 2 * pad);
+        box.note = { ...note, x: pad, y: box.h };
+        box.h += Math.max(note.h + pad, spec.card / spec.ratio);
+    }
+    return box;
+};
+
+/* A group: its title, and under it its screens in a grid of equal cells, with
+   as many columns as bring it nearest to a square. */
+const cluster = async (g, spec, wrap, image, plain) =>
+{
+    const cards = await Promise.all(g.screens.map((s) => card(s, spec, wrap, image, plain)));
+    const n = cards.length, tall = Math.max(0, ...cards.map((c) => c.h));
+    const across = (cols) => cols * spec.card + (cols - 1) * spec.gap;
+    const down = (cols) => Math.ceil(n / cols) * (tall + spec.gap) - spec.gap;
+    const off = (cols) => Math.abs(Math.log(across(cols) / down(cols)));
+    const cols = cards.map((_, i) => i + 1).reduce((best, c) => off(c) < off(best) ? c : best, 1);
+
+    const title = await wrap(g.title, spec.head, n ? across(cols) : spec.wrap, 700);
+    const inner = Math.max(title.w, n ? across(cols) : 0);
+    const w = inner + 2 * spec.pad, top = spec.pad + title.h + (n ? spec.gap : 0);
+    cards.forEach((c, i) =>
+    {
+        c.in = g.id;
+        c.x = spec.pad + (i % cols) * (spec.card + spec.gap);
+        c.y = top + Math.floor(i / cols) * (tall + spec.gap);
+    });
+    return { id: g.id, kind: 'group', tone: g.tone, w, h: top + (n ? down(cols) : 0) + spec.pad,
+        title: { ...title, x: spec.pad, y: spec.pad }, cards };
+};
+
+const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
+
+/* The rows the boxes stand in: what's between two has none, so a line may
+   slant there and nowhere else. */
+const bandsOf = (boxes) => boxes.map((b) => [b.y, b.y + b.h]).sort((a, b) => a[0] - b[0]).reduce((all, [top, bottom]) =>
+{
+    const last = all.at(-1);
+    if (last && top <= last.bottom)
+        last.bottom = Math.max(last.bottom, bottom);
+    else
+        all.push({ top, bottom });
+    return all;
+}, []);
+
+/* Where dagre's line is at `y'. */
+const xAt = (points, y) =>
+{
+    for (let n = 1; n < points.length; n++)
+    {
+        const [a, b] = [points[n - 1], points[n]];
+        if ((y - a.y) * (y - b.y) <= 0 && a.y !== b.y)
+            return a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+    }
+    return points.reduce((best, p) => Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best).x;
+};
+
+/* From one box to another, by way of the label: straight up or down through
+   every row of boxes, where dagre has kept room for it, and slanted only
+   between rows. Joining dagre's own points would cut corners off boxes. */
+const route = (from, to, points, label, bands) =>
+{
+    const bandOf = (box) => bands.findIndex((b) => box.y >= b.top && box.y < b.bottom);
+    const a = bandOf(from), b = bandOf(to), dir = b > a ? 1 : -1;
+    const end = (box, p, side) => [clamp(p.x, box.x + INSET, box.x + box.w - INSET), side > 0 ? box.y + box.h : box.y];
+    const out = (band, side) => side > 0 ? bands[band].bottom + CLEAR : bands[band].top - CLEAR;
+    const first = end(from, points[0], dir), last = end(to, points.at(-1), -dir);
+    const x = label.x + label.w / 2, y = label.y + label.h / 2;
+
+    const way = [first, [first[0], out(a, dir)]];
+    for (let n = a + dir; ; n += dir)
+    {
+        const upper = bands[Math.min(n, n - dir)], lower = bands[Math.max(n, n - dir)];
+        if (y > upper.bottom && y < lower.top)
+            way.push([x, clamp(y, upper.bottom + CLEAR, lower.top - CLEAR)]);
+        if (n === b)
+            break;
+        const down = xAt(points, (bands[n].top + bands[n].bottom) / 2);
+        way.push([down, out(n, -dir)], [down, out(n, dir)]);
+    }
+    way.push([last[0], out(b, -dir)], last);
+    return way;
+};
+
+/* How far down each box comes: by the fewest arrows from where people come in,
+   which dagre has no way to be told. An arrow that goes back up is handed to it
+   turned round, so that it starts at the top. */
+const heights = (flow, boxes, arrows) =>
+{
+    const boxOf = new Map(flow.groups.flatMap((g) => g.screens.map((s) => [s.id, flow.overview?.includes(s.id) ? s.id : g.id])));
+    const depth = new Map(flow.start.map((a) => [boxOf.get(a.to) ?? a.to, 0]));
+    for (const [from, down] of depth)
+        for (const a of arrows)
+            if (a.from === from && !depth.has(a.to))
+                depth.set(a.to, down + 1);
+    /* Ties, and what nothing leads to, go in the file's order: no two boxes
+       are level, so nothing handed over goes round in a circle. */
+    const order = boxes.map((b, n) => [b.id, depth.get(b.id) ?? boxes.length, n]).sort((a, b) => a[1] - b[1] || a[2] - b[2]);
+    return new Map(order.map(([id], n) => [id, n]));
+};
+
+const round = (v) => Math.round(v * 100) / 100;
+
+const place = async (flow, kind, wrap, image) =>
+{
+    const spec = KINDS[kind], { boxes: wanted, arrows, plain } = graph(flow, spec);
+    const boxes = await Promise.all(wanted.map((b) => b.kind === 'group'
+        ? cluster(b, spec, wrap, image, plain) : card(b, spec, wrap, image, plain)));
+    const labels = await Promise.all(arrows.map(async ({ says }) =>
+    {
+        const each = await Promise.all(says.map((s) => wrap(s, spec.label, spec.wrap)));
+        return { ...each[0], lines: each.flatMap((b) => b.lines), w: Math.max(...each.map((b) => b.w)), h: each.reduce((h, b) => h + b.h, 0) };
+    }));
+
+    /* The ids are the flow's, and `constructor' is one an object has already. */
+    const g = new dagre.graphlib.Graph({ multigraph: true });
+    g.setGraph({ rankdir: 'TB', nodesep: spec.nodesep, ranksep: spec.ranksep, edgesep: spec.gap });
+    g.setDefaultEdgeLabel(() => ({}));
+    for (const b of boxes)
+        g.setNode(`:${b.id}`, { width: b.w, height: b.h });
+    const height = heights(flow, boxes, arrows);
+    const ends = arrows.map((a) => height.get(a.from) < height.get(a.to) ? [`:${a.from}`, `:${a.to}`] : [`:${a.to}`, `:${a.from}`]);
+    ends.forEach(([v, w], n) => g.setEdge(v, w, { width: labels[n].w + 8, height: labels[n].h + 4, labelpos: 'c' }, `${n}`));
+    dagre.layout(g);
+
+    for (const b of boxes)
+    {
+        const at = g.node(`:${b.id}`);
+        b.x = at.x - b.w / 2;
+        b.y = at.y - b.h / 2;
+    }
+    const byId = new Map(boxes.map((b) => [b.id, b])), bands = bandsOf(boxes), taken = [...boxes];
+    const drawn = arrows.map((a, n) =>
+    {
+        const edge = g.edge(...ends[n], `${n}`), w = labels[n].w + 8, h = labels[n].h + 4;
+        const label = { ...labels[n], x: edge.x - w / 2, y: edge.y - h / 2, w, h };
+        taken.push(label);
+        const points = ends[n][0] === `:${a.from}` ? edge.points : [...edge.points].reverse();
+        return { ...a, points: route(byId.get(a.from), byId.get(a.to), points, label, bands), label };
+    });
+
+    /* Moved so that everything has a positive place. */
+    const xs = [...taken.flatMap((b) => [b.x, b.x + b.w]), ...drawn.flatMap((a) => a.points.map((p) => p[0]))];
+    const ys = [...taken.flatMap((b) => [b.y, b.y + b.h]), ...drawn.flatMap((a) => a.points.map((p) => p[1]))];
+    const left = Math.min(...xs) - MARGIN, top = Math.min(...ys) - MARGIN;
+    const moved = (b) => ({ ...b, x: round(b.x - left), y: round(b.y - top) });
+    return {
+        kind,
+        width: Math.ceil(Math.max(...xs) - left + MARGIN),
+        height: Math.ceil(Math.max(...ys) - top + MARGIN),
+        boxes: boxes.flatMap(({ cards = [], ...b }) =>
+        {
+            const at = moved(b);
+            return [at, ...cards.map((c) => ({ ...c, x: round(at.x + c.x), y: round(at.y + c.y) }))];
+        }),
+        arrows: drawn.map((a) => ({ ...a, points: a.points.map(([x, y]) => [round(x - left), round(y - top)]), label: moved(a.label) })),
+    };
+};
+
+/* Each of `LAYOUTS' for a flow that has passed its checks. `measure(texts,
+   font)' gives their widths; `image(screen, 'phone' | 'wide')' gives a
+   screen's picture as { href, ratio }, or null. `ratio' is its viewport's
+   width over its height: a longer picture is cut to that, from the top. */
+export const layouts = async (flow, { measure, image = () => null }) =>
+{
+    const wrap = wrapper(measure), all = {};
+    for (const kind of LAYOUTS)
+        all[kind] = await place(flow, kind, wrap, image);
+    return all;
+};

@@ -25,7 +25,7 @@
   Node package check a flow file, a feature's screens and the ways between
   them, against their pictures: a screen nothing leads to or without its
   picture, an arrow to nothing, a picture no screen uses, and more. The
-  package now depends on `yaml`.
+  package now depends on `yaml` and `@dagrejs/dagre`.
 - `click X Y --expect-change [SECS]` fails if the click changes nothing on
   the screen within SECS (5). `click(expect_change=SECS)` in Python, which
   raises `Unchanged`, and in `play` scripts.
