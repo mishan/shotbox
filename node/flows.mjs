@@ -70,11 +70,71 @@ const within = (a, b) =>
     return way !== '..' && !way.startsWith(`..${path.sep}`) && !path.isAbsolute(way);
 };
 
+/* The pictures' folder, named so that nobody has one by accident, and how a
+   page of ours starts: nothing else in `out' is ever removed. */
+const PICTURES = 'flow-pictures';
+const MARK = '<!doctype html>\n<!-- shotbox-flows page -->\n';
+
+const ours = async (index) =>
+{
+    try
+    {
+        return (await fs.readFile(index, 'utf8')).startsWith(MARK);
+    }
+    catch (e)
+    {
+        if (e.code === 'ENOENT')
+            return true;
+        throw e;
+    }
+};
+
+/* A page in `out'. An earlier one goes first, so that no failure leaves it
+   standing for this run; then the pictures, then the page, under another name
+   until it's whole. `make()' gives { html, files: [[name, from]] }, or null
+   for no page. Returns the bytes written. */
+const writePage = async (out, make) =>
+{
+    const index = path.join(out, 'index.html'), part = path.join(out, '.index.html.part');
+    if (!await ours(index))
+        throw new TypeError(`flows: ${index} is not a page flows wrote, so it is left as it is`);
+    await fs.rm(index, { force: true });
+    const made = await make();
+    if (!made)
+        return 0;
+
+    const pictures = path.join(out, PICTURES);
+    await fs.rm(pictures, { recursive: true, force: true });
+    await fs.mkdir(pictures, { recursive: true });
+    let bytes = 0;
+    for (const [name, from] of made.files)
+    {
+        const body = await fs.readFile(from);
+        await fs.writeFile(path.join(pictures, name), body);
+        bytes += body.length;
+    }
+    const page = made.html.replace('<!doctype html>\n', MARK);
+    try
+    {
+        await fs.writeFile(part, page);
+        await fs.rename(part, index);
+    }
+    catch (e)
+    {
+        await fs.rm(part, { force: true });
+        throw e;
+    }
+    return bytes + Buffer.byteLength(page);
+};
+
 export async function flows (browser, flow, { shots, draft = false, out, version, date } = {})
 {
     const started = Date.now();
     if (typeof out !== 'string' || !out)
         throw new TypeError('flows: say where the page goes (out)');
+    for (const [key, value] of Object.entries({ version, date }))
+        if (value !== undefined && typeof value !== 'string')
+            throw new TypeError(`flows: ${key} is text`);
     const at = await real(path.resolve(out));
     for (const { dir } of sourcesOf(shots))
     {
@@ -84,48 +144,48 @@ export async function flows (browser, flow, { shots, draft = false, out, version
         if (within(at, source) || within(source, at))
             throw new TypeError(`flows: out ${out} is, holds or is inside the source ${dir}`);
     }
-    const { flow: model, pictures, labels, summary, result } = await examine(flow, shots, draft);
+    if (typeof flow === 'string' && within(await real(path.resolve(flow)), path.join(at, PICTURES)))
+        throw new TypeError(`flows: the flow file ${flow} is in ${PICTURES}, which each run replaces`);
 
-    const index = path.join(at, 'index.html'), copies = path.join(at, 'pictures');
-    /* First, so that no earlier page stands for a run that failed. */
-    await fs.rm(index, { force: true });
-    if (result.errors.length)
-        return { ...result, index: null, bytes: 0, ms: Date.now() - started };
+    let result;
+    const bytes = await writePage(at, async () =>
+    {
+        const examined = await examine(flow, shots, draft);
+        const { flow: model, pictures, labels, summary } = examined;
+        result = examined.result;
+        if (result.errors.length)
+            return null;
 
-    await fs.rm(copies, { recursive: true, force: true });
-    await fs.mkdir(copies, { recursive: true });
-    let bytes = 0;
-    const taken = new Set(), copied = new Map();
-    for (const [screen, found] of pictures)
-        copied.set(screen, await Promise.all(found.map(async (p) =>
+        const taken = new Set(), files = [], copied = new Map();
+        for (const [screen, found] of pictures)
+            copied.set(screen, found.map((p) =>
+            {
+                /* A views.json may say anything for a theme. */
+                const stem = `${p.name}-${p.width}-${p.theme}${p.textSize === 100 ? '' : `-text${p.textSize}`}`.replace(/[^a-z0-9-]+/g, '_');
+                const type = path.extname(p.path).toLowerCase();
+                let name = stem + type;
+                for (let n = 2; taken.has(name); n++)
+                    name = `${stem}_${n}${type}`;
+                taken.add(name);
+                files.push([name, p.path]);
+                return { ...p, width: Number(p.width), href: `${PICTURES}/${name}` };
+            }));
+
+        /* They load dagre, which is why they're loaded here. */
+        const [{ layouts, measurer }, { svg }, { render }] = await Promise.all(
+            [import('./flows/layout.mjs'), import('./flows/svg.mjs'), import('./flows/doc.mjs')]);
+        const ruler = await measurer(browser);
+        let overview;
+        try
         {
-            /* A views.json may say anything for a theme. */
-            const stem = `${p.name}-${p.width}-${p.theme}${p.textSize === 100 ? '' : `-text${p.textSize}`}`.replace(/[^a-z0-9-]+/g, '_');
-            let file = stem + path.extname(p.path).toLowerCase();
-            for (let n = 2; taken.has(file); n++)
-                file = `${stem}_${n}${path.extname(p.path).toLowerCase()}`;
-            taken.add(file);
-            const body = await fs.readFile(p.path);
-            await fs.writeFile(path.join(copies, file), body);
-            bytes += body.length;
-            return { ...p, width: Number(p.width), href: `pictures/${file}` };
-        })));
-
-    /* They load dagre, which is why they're loaded here. */
-    const [{ layouts, measurer }, { svg }, { render }] = await Promise.all(
-        [import('./flows/layout.mjs'), import('./flows/svg.mjs'), import('./flows/doc.mjs')]);
-    const ruler = await measurer(browser);
-    let overview;
-    try
-    {
-        ({ overview } = await layouts(model, { measure: ruler.measure, kinds: ['overview'] }));
-    }
-    finally
-    {
-        await ruler.close();
-    }
-    const page = render({ flow: model, pictures: copied, labels, drawing: svg(overview), width: overview.width, summary, version, date });
-    /* Last, so that a folder without it is visibly unfinished. */
-    await fs.writeFile(index, page);
-    return { ...result, index: path.join(out, 'index.html'), bytes: bytes + Buffer.byteLength(page), ms: Date.now() - started };
+            ({ overview } = await layouts(model, { measure: ruler.measure, kinds: ['overview'] }));
+        }
+        finally
+        {
+            await ruler.close();
+        }
+        return { files, html: render({ flow: model, pictures: copied, labels, drawing: svg(overview), width: overview.width,
+            summary, warnings: result.warnings, version, date }) };
+    });
+    return { ...result, index: result.errors.length ? null : path.join(out, 'index.html'), bytes, ms: Date.now() - started };
 }

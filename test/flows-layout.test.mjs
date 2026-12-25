@@ -162,7 +162,7 @@ test('a start that names a group whose screens all stand alone puts those screen
     const y = (id) => overview.boxes.find((box) => box.id === id).y;
     assert.ok(y('a') < y('o1') && y('b') < y('o1') && y('o1') < y('o2'), JSON.stringify([y('a'), y('b'), y('o1'), y('o2')]));
     assert.deepEqual(overview.boxes.filter((box) => box.start).map((box) => box.id), ['a', 'b']);
-    assert.match(svg(overview), /<a href="#a" data-id="a" class="screen start">/);
+    assert.match(svg(overview), /<a href="#a" data-id="a" class="screen start"/);
 });
 
 test('the drawing\'s own ids are none a screen could have', async () =>

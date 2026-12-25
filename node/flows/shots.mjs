@@ -46,7 +46,10 @@ const wrong = async (dir, file) =>
         const real = await fs.realpath(path.join(dir, file));
         if (outside(path.relative(await fs.realpath(dir), real)))
             return 'its link leads outside the folder';
-        return (await fs.stat(real)).isFile() ? null : 'it is not a file';
+        if (!(await fs.stat(real)).isFile())
+            return 'it is not a file';
+        /* A page takes its copy's type from the name. */
+        return PICTURE.test(file) ? null : 'its name is not a picture\'s';
     }
     catch (e)
     {
@@ -65,6 +68,8 @@ const fromViews = async (dir) =>
         ({ views } = JSON.parse(await fs.readFile(list, 'utf8')));
         if (!Array.isArray(views) || !views.every((v) => v && typeof v === 'object'))
             throw new Error('views is not a list of views');
+        if (!views.every((v) => v.doubts == null || Array.isArray(v.doubts) && v.doubts.every((d) => typeof d === 'string')))
+            throw new Error('a view\'s doubts is not a list of texts');
     }
     catch (e)
     {

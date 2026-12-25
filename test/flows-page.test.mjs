@@ -20,6 +20,7 @@ import { parse, stringify } from 'yaml';
 
 import { pageErrors } from '../node/errors.mjs';
 import { flows } from '../node/flows.mjs';
+import { render } from '../node/flows/doc.mjs';
 import { layout } from '../node/layout.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -99,6 +100,9 @@ test('every link on the page lands, and every screen and group has a place', { s
         ids: [...document.querySelectorAll('[id]')].map((e) => e.id),
         links: [...document.querySelectorAll('a')].map((a) => a.getAttribute('href')),
         images: [...document.querySelectorAll('img')].map((i) => i.getAttribute('src')),
+        /* What a comment on the page is filed under, by screen. */
+        cards: [...document.querySelectorAll('article')].map((a) => [a.id, a.dataset.screen]),
+        boxes: [...document.querySelectorAll('.drawing [data-screen]')].map((b) => [b.dataset.id, b.dataset.screen]),
     }));
     const flow = parse(await fs.readFile(FIXTURE, 'utf8'));
     for (const g of flow.groups)
@@ -107,6 +111,8 @@ test('every link on the page lands, and every screen and group has a place', { s
             assert.ok(got.ids.includes(id), `nothing is ${id}`);
         assert.ok(got.links.includes(`#${g.id}`), `nothing leads to ${g.id}`);
     }
+    assert.deepEqual(got.cards, flow.groups.flatMap((g) => g.screens.map((s) => [s.id, s.id])));
+    assert.deepEqual(got.boxes, flow.overview.map((id) => [id, id]).sort((a, b) => got.boxes.findIndex((x) => x[0] === a[0]) - got.boxes.findIndex((x) => x[0] === b[0])));
     for (const link of [...got.links, ...got.images])
         if (link.startsWith('#'))
             assert.ok(got.ids.includes(link.slice(1)), `${link} lands nowhere`);
@@ -115,7 +121,7 @@ test('every link on the page lands, and every screen and group has a place', { s
     /* One picture a card, the phone's, and the other views by a link. */
     assert.equal(got.images.length, 10);
     assert.ok(got.images.every((src) => src.endsWith('-390-light.png')), got.images.join());
-    for (const other of ['pictures/book-1280-dark.png', 'pictures/book-390-light-text200.png', 'pictures/branch-1280-light.png'])
+    for (const other of ['flow-pictures/book-1280-dark.png', 'flow-pictures/book-390-light-text200.png', 'flow-pictures/branch-1280-light.png'])
         assert.ok(got.links.includes(other), other);
     assert.deepEqual(complaints, []);
     await page.close();
@@ -142,7 +148,7 @@ test('the same flow and pictures give the same folder, byte for byte', { skip: w
     const [a, b] = [await write(), await write()];
     assert.deepEqual(await listing(a.out), await listing(b.out));
     for (const file of await listing(a.out))
-        if (file !== 'pictures')
+        if (file !== 'flow-pictures')
             assert.ok((await fs.readFile(path.join(a.out, file))).equals(await fs.readFile(path.join(b.out, file))), file);
 });
 
@@ -151,7 +157,7 @@ test('a flow with an error leaves no page, not even the last run\'s, and only it
     const out = await folder();
     await fs.writeFile(path.join(out, 'mine.txt'), 'kept');
     await write(FIXTURE, { out });
-    await fs.writeFile(path.join(out, 'pictures/stale.png'), png);
+    await fs.writeFile(path.join(out, 'flow-pictures/stale.png'), png);
     await write(FIXTURE, { out });
     assert.deepEqual((await listing(out)).filter((f) => f === 'mine.txt' || f.endsWith('stale.png')), ['mine.txt']);
     const flow = parse(await fs.readFile(FIXTURE, 'utf8'));
@@ -168,7 +174,7 @@ test('a flow with an error leaves no page, not even the last run\'s, and only it
 test('an out that is, holds or is inside a source is refused, and nothing is touched', { skip: why }, async () =>
 {
     const home = await folder(), dir = path.join(home, 'shots');
-    await fs.mkdir(path.join(dir, 'pictures'), { recursive: true });
+    await fs.mkdir(path.join(dir, 'flow-pictures'), { recursive: true });
     await pictures(['index'], dir);
     await fs.writeFile(path.join(home, 'index.html'), 'mine');
     await fs.symlink(dir, path.join(home, 'link'));
@@ -208,8 +214,8 @@ test('a shoot() folder: its doubts are on the card, its height shapes the thumbn
     const flow = { title: 'T', start: [{ to: 'a', say: 'x' }], groups: [{ id: 'g', title: 'G', screens: [{ id: 'a', title: 'A', end: 'x' }] }] };
     const { out, errors } = await write(flow, { shots: dir, out: path.join(await folder(), 'deep/out') });
     assert.deepEqual(errors, []);
-    assert.deepEqual((await listing(out)).filter((f) => !f.startsWith('pictures/')), ['index.html', 'pictures']);
-    assert.equal((await listing(path.join(out, 'pictures'))).length, 2);
+    assert.deepEqual((await listing(out)).filter((f) => !f.startsWith('flow-pictures/')), ['flow-pictures', 'index.html']);
+    assert.equal((await listing(path.join(out, 'flow-pictures'))).length, 2);
     await assert.rejects(fs.access(path.join(out, '../escaped.png')));
     const { page } = await open(out);
     assert.ok((await page.locator('#a').innerText()).includes('still moving'));
@@ -227,8 +233,9 @@ test('on a phone: nothing off the side or too small to tap, in light or dark, an
         assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth), 390);
         /* The diagram is a picture first: a tag lies on its box, and shrunk to a phone its links
            are under 44 px, so the contents and cards below have them again. */
-        const { findings } = await layout(page, { touch: 44, ignore: ['small', 'covered', 'overlap'].map((kind) =>
-            ({ selector: '.drawing *', kind, reason: 'the lists below have the links' })) });
+        const { findings } = await layout(page, { touch: 44, ignore: [
+            { selector: '.drawing *', kind: 'small', reason: 'the lists below have the links' },
+            ...['covered', 'overlap'].map((kind) => ({ selector: '.drawing .stub', kind, reason: 'a tag lies on its box' }))] });
         assert.deepEqual(findings.map((f) => f.detail), []);
         /* Down the page, for the pictures that wait to be seen. */
         for (const image of await page.locator('img').all())
@@ -264,6 +271,187 @@ test('a diagram wider than the phone scrolls by itself, its text still 11 px', {
         document.querySelector('article').getBoundingClientRect().width, document.scrollingElement.scrollWidth]);
     assert.ok(across[0] > 1300 && across[1] <= 640 && across[2] === 1366, `${across}`);
     await wide.close();
+});
+
+/* A flow of one group, its screens given; each ends where it is. */
+const one = (screens, more = {}) => ({ title: 'T', start: screens.map((s) => ({ to: s.id, say: 'x' })),
+    groups: [{ id: 'g', title: 'G', /* A screen with ways out has no end. */
+        screens: screens.map((s) => ({ title: s.id.toUpperCase(), ...s.go ? {} : { end: 'x' }, ...s })) }], ...more });
+const views = async (list) =>
+{
+    const dir = await folder();
+    for (const v of list)
+        await fs.writeFile(path.join(dir, v.file), png);
+    await fs.writeFile(path.join(dir, 'views.json'), JSON.stringify({ views: list.map((v) => ({ page: 'a', width: 390, theme: 'light', textSize: 100, ...v })) }));
+    return dir;
+};
+
+test('an out with a person\'s own page or pictures is safe: only ours are replaced, and never over the flow', { skip: why }, async () =>
+{
+    const out = await folder(), dir = await pictures(['a-390-light']), flow = one([{ id: 'a' }]);
+    await fs.mkdir(path.join(out, 'pictures'));
+    await fs.writeFile(path.join(out, 'pictures/holiday.png'), png);
+    await write(flow, { shots: dir, out });
+    await write(flow, { shots: dir, out });
+    await fs.access(path.join(out, 'pictures/holiday.png'));
+
+    await fs.writeFile(path.join(out, 'index.html'), '<!doctype html><title>mine</title>');
+    await assert.rejects(write(flow, { shots: dir, out }), /index\.html is not a page flows wrote/);
+    assert.equal(await fs.readFile(path.join(out, 'index.html'), 'utf8'), '<!doctype html><title>mine</title>');
+    await fs.rm(path.join(out, 'index.html'));
+
+    const file = path.join(out, 'flow-pictures/flow.yaml');
+    await fs.writeFile(file, stringify(flow));
+    await assert.rejects(write(file, { shots: dir, out }), /flow file/);
+    await fs.access(file);
+});
+
+test('a run that cannot finish leaves no page, old or half written', { skip: why }, async (t) =>
+{
+    const dir = await pictures(['a-390-light']), flow = one([{ id: 'a' }]);
+    const broken = await folder();
+    await fs.writeFile(path.join(broken, 'views.json'), '{');
+    for (const [what, file, from] of [['a broken views.json', flow, broken], ['a missing flow file', path.join(dir, 'absent.yaml'), dir]])
+    {
+        const { out } = await write(flow, { shots: dir });
+        await assert.rejects(write(file, { shots: from, out }), what);
+        await assert.rejects(fs.access(path.join(out, 'index.html')), what);
+    }
+
+    const { out } = await write(flow, { shots: dir });
+    const real = fs.writeFile;
+    t.mock.method(fs, 'writeFile', async (to, body, ...more) =>
+    {
+        if (!String(body).startsWith('<!doctype'))
+            return real(to, body, ...more);
+        await real(to, body.slice(0, body.length / 2), ...more);
+        throw new Error('the disk is full');
+    });
+    await assert.rejects(write(flow, { shots: dir, out }), /disk is full/);
+    assert.deepEqual(await listing(out), ['flow-pictures', 'flow-pictures/a-390-light.png']);
+});
+
+test('a views.json naming what is no picture gives no page', { skip: why }, async () =>
+{
+    const got = await write(one([{ id: 'a' }]), { shots: await views([{ file: 'x."onload=alert(1)' }]) });
+    assert.deepEqual(got.errors.map((e) => e.code), ['bad-shot-file'], got.text);
+    assert.equal(got.index, null);
+});
+
+test('doubts, version and date of the wrong type are said plainly', { skip: why }, async () =>
+{
+    const flow = one([{ id: 'a' }]), dir = await pictures(['a-390-light']);
+    for (const [more, said] of [
+        [{ shots: await views([{ file: 'a.png', doubts: 'moving' }]) }, /views\.json: .*doubts/],
+        [{ shots: await views([{ file: 'a.png', doubts: [4] }]) }, /views\.json: .*doubts/],
+        [{ shots: dir, version: 4 }, /flows: version is text/],
+        [{ shots: dir, date: new Date(0) }, /flows: date is text/],
+    ])
+        await assert.rejects(write(flow, more), said);
+});
+
+test('a href is escaped, whatever a picture is called', () =>
+{
+    const picture = { width: 390, theme: 'light', textSize: 100, source: 'built', doubts: [], href: 'flow-pictures/"><b>' };
+    const html = render({ flow: one([{ id: 'a' }]), pictures: new Map([['a', [picture, { ...picture, theme: 'dark' }]]]),
+        labels: ['built'], drawing: '', width: 100, summary: '', warnings: [] });
+    assert.doesNotMatch(html, /"><b>/);
+});
+
+test('the card\'s picture is the phone\'s, else the narrowest, as a number', { skip: why }, async () =>
+{
+    const flow = one([{ id: 'a', widths: [800, 1280] }], { pictures: { expect: { widths: [390, 800, 1280] } } });
+    const { out, errors } = await write(flow, { shots: await pictures(['a-800-light', 'a-1280-light']) });
+    assert.deepEqual(errors, []);
+    const { page } = await open(out);
+    assert.equal(await page.locator('#a img').getAttribute('src'), 'flow-pictures/a-800-light.png');
+    await page.close();
+});
+
+test('a card starts with its heading, folds its ways in after five, and the page lists its warnings', { skip: why }, async () =>
+{
+    const many = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: `m${n}`, noShot: 'x', go: [{ to: 'a', say: `From ${n}`, by: n % 2 ? 'other' : 'user', inferred: n === 1 }] }));
+    const { out, errors, warnings } = await write(one([{ id: 'a' }, ...many, { id: 'late' }]), { shots: await pictures(['a-390-light']), draft: true });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(warnings.map((w) => w.code), ['no-shot']);
+    const { page } = await open(out);
+    assert.equal(await page.locator('#a > :first-child').evaluate((e) => e.tagName), 'H3');
+    /* Start, then the seven: five shown, three folded. */
+    assert.equal(await page.locator('#a > ul > li').count(), 5);
+    assert.equal(await page.locator('#a > details > summary').innerText(), '3 more');
+    assert.equal(await page.locator('#a details li').count(), 3);
+    const text = await page.locator('body').innerText();
+    for (const said of ['dashed line: someone else', 'dotted line: inferred', 'no-shot: late has no picture named late'])
+        assert.ok(text.includes(said), said);
+    assert.ok(!text.includes(tmp), 'a path of this machine is on the page');
+    await page.close();
+});
+
+test('two views that would take one file name each have their own', { skip: why }, async () =>
+{
+    const { out, errors } = await write(one([{ id: 'a' }]), { shots: await views(
+        [{ file: 'one.png' }, { file: 'two.png', theme: 'a/b' }, { file: 'three.png', theme: 'a?b' }]) });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await listing(path.join(out, 'flow-pictures')), ['a-390-a_b.png', 'a-390-a_b_2.png', 'a-390-light.png']);
+});
+
+test('a hostile title on every screen adds no element', { skip: why }, async () =>
+{
+    const flow = parse(await fs.readFile(FIXTURE, 'utf8'));
+    const count = async () =>
+    {
+        const { out, errors } = await write(flow);
+        assert.deepEqual(errors, []);
+        const { page } = await open(out);
+        const n = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => !e.closest('.drawing')).length);
+        await page.close();
+        return n;
+    };
+    const plain = await count();
+    for (const g of flow.groups)
+        for (const it of [g, ...g.screens])
+            it.title = '</title></h3><img src=x><a href="#y">"\'&';
+    assert.equal(await count(), plain);
+});
+
+test('the page\'s policy lets in its own style and pictures, and nothing else', { skip: why }, async () =>
+{
+    const { out } = await write();
+    const { page, errors } = await open(out);
+    const got = await page.evaluate(async () =>
+    {
+        const script = document.createElement('script'), style = document.createElement('style'), image = new Image();
+        script.textContent = 'window.ran = true';
+        style.textContent = 'body { display: none }';
+        document.body.append(script, style);
+        image.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+        await image.decode().catch(() => {});
+        return [window.ran === true, getComputedStyle(document.body).display, image.naturalWidth,
+            getComputedStyle(document.querySelector('article')).borderRadius];
+    });
+    assert.deepEqual(got, [false, 'block', 0, '8px']);
+    assert.equal(errors.length, 3, errors.join('\n'));
+    await page.close();
+});
+
+test('dark is dark, and the reader\'s text size is kept', { skip: why }, async () =>
+{
+    const { out } = await write();
+    const seen = [];
+    for (const colorScheme of ['light', 'dark'])
+    {
+        const { page } = await open(out, { colorScheme });
+        seen.push(await page.evaluate(() => [document.body, document.querySelector('article.problem'), document.querySelector('.drawing rect')]
+            .map((e) => `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).fill} ${getComputedStyle(e).color}`)));
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Page.enable');
+        await cdp.send('Page.setFontSizes', { fontSizes: { standard: 24 } });
+        await page.reload();
+        assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), '24px', colorScheme);
+        await page.close();
+    }
+    for (const [n, light] of seen[0].entries())
+        assert.notEqual(light, seen[1][n], `${n}`);
 });
 
 const cli = (...args) => new Promise((done) => execFile(process.execPath, [path.join(root, 'node/flows-cli.mjs'), ...args],

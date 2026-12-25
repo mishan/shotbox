@@ -250,7 +250,7 @@ capture script would produce (section 13).
 
 ## 7. The output: three views on one page
 
-One folder: `index.html`, `pictures/`, `thumbs/`. The page has two tabs, **Document** and **Canvas**. The document is plain
+One folder: `index.html`, `flow-pictures/`, `thumbs/`. The page has two tabs, **Document** and **Canvas**. The document is plain
 HTML and works without script; the Canvas tab needs script and is hidden
 without it. A CSP built by the shared page shell, as before-and-after's is
 (`default-src 'none'`, style and script pinned by hash, `img-src 'self'
@@ -261,6 +261,9 @@ file:`), keeps it to its own files.
 Title and `about`; the **overview diagram**; a contents
 line of groups; one section per group, one card per screen in flow order;
 the questions.
+
+A card and, in a diagram, a screen's box carry `data-screen="<id>"`, which
+stays the same from run to run. The page's header lists the check's warnings.
 
 The overview draws every group as one box, except screens listed in
 `overview`, which break out and are drawn alone. A group all of whose
@@ -453,9 +456,10 @@ flows-out/<feature>/
   before-after/  beforeAfter(before, shots)
   doc/           flows(): index.html, pictures/, thumbs/
 ```
-flows deletes only its own entries in `out` (index.html, pictures/,
-thumbs/) and refuses an `out` that is, holds, or sits inside a source or
-the before-after folder.
+flows deletes only its own entries in `out` (index.html, flow-pictures/,
+thumbs/), refuses an index.html it didn't write, and refuses an `out` that
+is, holds, or sits inside a source or the before-after folder, or a flow
+file under what it replaces. One run at a time may write an `out`.
 
 Changes to before-after (slice 2):
 - `beforeAfter` also writes `report.json`: for each page name, the view

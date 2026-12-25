@@ -387,10 +387,13 @@ checkout used as `"file:../shotbox"` needs `npm ci` of its own for it.
 With `--out`, or as `flows(browser, flow, { shots, out, version, date })`,
 it also writes a page: a diagram, and a card for every screen with its
 picture, its ways out and in, and links to its other views. `out` gets
-`index.html` and `pictures/`, each replaced; the folder can be zipped or
-served as it is, and the page needs no script. Any error leaves no page. The
-command launches your Playwright's Chromium, which measures the diagram's
-text.
+`index.html` and `flow-pictures/`, each replaced, and nothing else there is
+touched: an `index.html` flows didn't write is refused. One run at a time may
+write an `out`. The folder can be zipped or served as it is, and the page
+needs no script. A run that fails leaves no page. Each screen's card, and its
+box where the diagram draws it alone, has `data-screen="<id>"`, the same in
+every run, for whatever files notes by screen. The command launches your
+Playwright's Chromium, which measures the diagram's text.
 
 The format, every check and how pictures are found by name are in the
 design, [flows-design.md](flows-design.md), sections 4, 6 and 8. A

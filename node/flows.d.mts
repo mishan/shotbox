@@ -38,7 +38,8 @@ export function checkFlow (flow: string | object, options: FlowCheckOptions): Pr
 
 export interface FlowsOptions extends FlowCheckOptions
 {
-    /** The folder the page is written to: `index.html` and `pictures/`, each replaced. */
+    /** The folder the page is written to: `index.html` and `flow-pictures/`, each
+        replaced; an `index.html` flows didn't write is refused. One run at a time. */
     out: string;
     /** In the page's header: branch, commit. */
     version?: string;

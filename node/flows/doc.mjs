@@ -23,7 +23,7 @@ const STYLE = `:root { color-scheme: light dark; --bg: #fff; --fg: #17171c; --mu
   --ok: #e2f3e6; --problem: #fdf0d8; --link: #1b55c4 }
 @media (prefers-color-scheme: dark) { :root { --bg: #141418; --fg: #ececf1; --mut: #a5a5b0; --line: #4a4a55; --box: #22222a;
   --ok: #17331f; --problem: #3a2e14; --link: #8fb4ff } }
-body { margin: 0 auto; max-width: 40rem; padding: 12px; font: 16px/1.45 system-ui, sans-serif; background: var(--bg);
+body { margin: 0 auto; max-width: 40rem; padding: 12px; font: 1rem/1.45 system-ui, sans-serif; background: var(--bg);
   color: var(--fg); overflow-wrap: anywhere }
 a { color: var(--link) }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 2px }
@@ -52,7 +52,7 @@ const viewLabel = (p, phone, wide) =>
 
 /* `pictures' is each screen's, as the checks chose them, each with the `href'
    it was copied to; `drawing' is the overview as SVG, `width' wide. */
-export const render = ({ flow, pictures, labels, drawing, width, summary, version, date }) =>
+export const render = ({ flow, pictures, labels, drawing, width, summary, warnings, version, date }) =>
 {
     const screens = flow.groups.flatMap((g) => g.screens.map((s) => ({ ...s, group: g })));
     const titles = new Map([...flow.groups, ...screens].map((s) => [s.id, s.title]));
@@ -92,8 +92,9 @@ export const render = ({ flow, pictures, labels, drawing, width, summary, versio
     const card = (s) =>
     {
         const found = pictures.get(s.id) ?? [];
-        const rank = (p) => [p.width !== phone.width, p.width, p.theme !== phone.theme, p.textSize !== phone.textSize];
-        const [first, ...others] = [...found].sort((a, b) => rank(a) < rank(b) ? -1 : 1);
+        /* The phone's view first, else the narrowest. */
+        const rank = (p) => [p.width !== phone.width, p.width, p.theme !== phone.theme, p.textSize !== phone.textSize].map(Number);
+        const [first, ...others] = [...found].sort((a, b) => rank(a).map((v, n) => v - rank(b)[n]).find(Boolean) ?? 0);
         const source = (p) => p.source === labels[0] ? '' : ` (${esc(p.source)})`;
         let shot = `<p class="mut">${s.noShot === undefined ? 'No picture yet' : `No picture: ${rich(s.noShot)}`}</p>`;
         if (first)
@@ -101,13 +102,13 @@ export const render = ({ flow, pictures, labels, drawing, width, summary, versio
             const tall = first.height ?? Math.round(first.width === wide.width ? first.width * 9 / 16 : first.width * 19.5 / 9);
             const shape = `r${Number(first.width)}x${Number(tall)}`;
             shapes.add(shape);
-            shot = `<a class="shot" href="${first.href}"><img class="${shape}" src="${first.href}" alt="${esc(s.title)}, as it looks" loading="lazy"></a>`
+            shot = `<a class="shot" href="${esc(first.href)}"><img class="${shape}" src="${esc(first.href)}" alt="${esc(s.title)}, as it looks" loading="lazy"></a>`
                 + (source(first) ? `<p class="mut">Picture from${source(first)}</p>` : '');
         }
         const ways = [...s.go ?? [], ...s.group.go ?? []].map((a) => way(a.to, `${esc(plain(a.say))} &rarr; ${esc(titles.get(a.to))}`, a));
-        const variants = others.map((p) => `<a href="${p.href}">${esc(viewLabel(p, phone, wide))}${source(p)}</a>`);
+        const variants = others.map((p) => `<a href="${esc(p.href)}">${esc(viewLabel(p, phone, wide))}${source(p)}</a>`);
         const doubts = found.flatMap((p) => p.doubts.map((d) => `<p class="mut">In doubt, ${esc(viewLabel(p, phone, wide))}: ${esc(String(d))}</p>`));
-        return `<article id="${s.id}" class="${s.tone ?? s.group.tone ?? ''}">${shot}<h3>${esc(s.title)}</h3>${prose(s.about)}`
+        return `<article id="${s.id}" data-screen="${s.id}" class="${s.tone ?? s.group.tone ?? ''}"><h3>${esc(s.title)}</h3>${shot}${prose(s.about)}`
             + (s.widths && !s.widths.includes(wide.width) ? '<p class="mut">Shown on phones only</p>' : '')
             + (ways.length ? `<ul class="go">${ways.join('')}</ul>` : '')
             + (s.end === undefined ? '' : `<p>Ends here: ${rich(s.end)}</p>`)
@@ -120,8 +121,8 @@ export const render = ({ flow, pictures, labels, drawing, width, summary, versio
     const groups = flow.groups.map((g) => `<section id="${g.id}"><h2>${esc(g.title)}</h2>${prose(g.about)}${comesFrom(g.id)}`
         + `${g.screens.map((s) => card({ ...s, group: g })).join('')}</section>`).join('');
     const arrows = screens.flatMap((s) => [...s.go ?? [], ...s.group.go ?? []]);
-    const legend = [arrows.some((a) => a.by === 'other') && 'dashed: someone else', arrows.some((a) => a.by === 'system') && 'italic: the system',
-        arrows.some((a) => a.inferred) && 'dotted: inferred, not seen to happen', 'heavy border: where people come in'].filter(Boolean);
+    const legend = [arrows.some((a) => a.by === 'other') && 'dashed line: someone else', arrows.some((a) => a.by === 'system') && 'italic: the system',
+        arrows.some((a) => a.inferred) && 'dotted line: inferred, not seen to happen', 'heavy border: where people come in'].filter(Boolean);
     const questions = flow.questions?.length
         ? `<h2>Open questions</h2><ol>${flow.questions.map((q) => `<li>${rich(q)}</li>`).join('')}</ol>` : '';
 
@@ -130,10 +131,12 @@ export const render = ({ flow, pictures, labels, drawing, width, summary, versio
         + [...shapes].map((c) => `.${c} { aspect-ratio: ${c.slice(1).replace('x', ' / ')} }\n`).join('');
     const policy = `default-src 'none'; style-src 'sha256-${createHash('sha256').update(style).digest('base64')}'; `
         + 'img-src \'self\' file:; base-uri \'none\'; form-action \'none\'';
+    const warned = warnings.length
+        ? `<ul class="mut">${warnings.map((w) => `<li>${esc(`${w.code}: ${w.message}`)}</li>`).join('')}</ul>` : '';
     const stamp = [version, date].filter(Boolean).map(esc).join(', ');
     return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">`
         + `<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(flow.title)}</title><style>${style}</style></head>`
-        + `<body><header><h1>${esc(flow.title)}</h1><p class="mut">${esc(summary)}${stamp && `. ${stamp}`}</p>${prose(flow.about)}</header>`
+        + `<body><header><h1>${esc(flow.title)}</h1><p class="mut">${esc(summary)}${stamp && `. ${stamp}`}</p>${warned}${prose(flow.about)}</header>`
         + `<main><div class="drawing" tabindex="0" role="region" aria-label="Diagram">${drawing}</div><p class="mut">${legend.join('; ')}.</p>`
         + `<nav aria-label="Groups">${flow.groups.map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join('')}</nav>`
         + `${groups}${questions}</main></body></html>\n`;
