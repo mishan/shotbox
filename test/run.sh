@@ -3678,6 +3678,7 @@ browser mutate "mutated, in a browser"
 
 #: part browser
 browser browser "browser helpers"
+browser flows "flow files, checked"
 browser layout "layout, in a browser"
 browser sweep "sweep, in a browser"
 browser taps "taps, in a browser"

@@ -34,9 +34,17 @@ import { mutated as mutatedToo } from 'shotbox/mutate';
 import { sealed as sealedToo } from 'shotbox/sealed';
 import { sweep as sweepToo } from 'shotbox/sweep';
 import { taps as tapsToo } from 'shotbox/taps';
+import { checkFlow } from 'shotbox';
+import type { FlowCheck, FlowCheckOptions, FlowPicture } from 'shotbox';
+import { checkFlow as checkFlowToo } from 'shotbox/flows';
 
 void [serveToo, accessibleToo, checksToo, dressToo, pageErrorsToo, filmToo, framesToo, gifToo,
-      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo, tapsToo];
+      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo, tapsToo, checkFlowToo];
+
+const picture: FlowPicture = { name: 'a', width: 390, theme: 'light', textSize: 100, failed: null, doubts: ['moving'] };
+const checking: FlowCheckOptions = { shots: [{ label: 'built', pictures: [picture] }], draft: true };
+const checked: FlowCheck = await checkFlow('flow.yaml', checking);
+void checked.errors[0]?.where;
 
 const t: Checks = checks(process.stderr);
 const held: boolean = t.check(1 + 1 === 2, 'arithmetic');
@@ -107,6 +115,8 @@ process.exitCode = t.done();
 
 /* And what it should refuse. */
 
+// @ts-expect-error: a source is a label with a folder or pictures
+void checkFlow('flow.yaml', { shots: [{ label: 'built' }] });
 // @ts-expect-error: the palette is a number of colors
 void gif('a.webm', 'a.gif', { colors: '64' });
 // @ts-expect-error: an ignore says why

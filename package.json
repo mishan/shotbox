@@ -12,6 +12,7 @@
     "./dress": "./node/dress.mjs",
     "./errors": "./node/errors.mjs",
     "./film": "./node/film.mjs",
+    "./flows": "./node/flows.mjs",
     "./frames": "./node/frames.mjs",
     "./gif": "./node/gif.mjs",
     "./launch": "./node/launch.mjs",
@@ -21,7 +22,7 @@
     "./sweep": "./node/sweep.mjs",
     "./taps": "./node/taps.mjs"
   },
-  "bin": { "shotbox-serve": "node/serve.mjs" },
+  "bin": { "shotbox-serve": "node/serve.mjs", "shotbox-flows": "node/flows-cli.mjs" },
   "files": ["node"],
   "repository": { "type": "git", "url": "git+https://github.com/mishan/shotbox.git" },
   "homepage": "https://github.com/mishan/shotbox/blob/main/docs/node.md",
@@ -33,6 +34,9 @@
   "scripts": {
     "types": "tsc",
     "prepublishOnly": "tsc"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
   },
   "peerDependencies": { "axe-core": "^4.10.0" },
   "peerDependenciesMeta": { "axe-core": { "optional": true } },
