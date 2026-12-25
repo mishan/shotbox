@@ -627,7 +627,15 @@ def sandboxed_pid(fd, proc, timeout=5):
         return proc.pid
 
 
-def own_network(env=None):
+def end_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
+
+
+def own_network(env=None, what="a network of its own"):
     """A network namespace for programs to join, so they reach each other
     and nothing else: a process sleeping in it, which bwrap makes, bringing
     its loopback up, and its pid. A namespace of each program's own would
@@ -639,18 +647,20 @@ def own_network(env=None):
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                             env=env, start_new_session=True)
     os.close(w)
-    pid = sandboxed_pid(r, proc)
-    if proc.poll() is not None or pid == proc.pid:
+    try:
+        pid = sandboxed_pid(r, proc)
+        if proc.poll() is None and pid != proc.pid:
+            return proc, pid
         slow = proc.poll() is None
-        if slow:
-            proc.kill()
-            proc.wait()
-        said = proc.stderr.read().decode(errors="replace").strip()
-        raise SessionError("a network of its own needs bubblewrap to make a network namespace, "
-                           "and it can't here (are unprivileged user namespaces "
-                           "allowed?): " + (said or "it didn't say it had one in 5s"
-                                            if slow else said or f"status {proc.returncode}"))
-    return proc, pid
+    except BaseException:
+        end_group(proc)
+        raise
+    end_group(proc)
+    said = proc.stderr.read().decode(errors="replace").strip()
+    raise SessionError(f"{what} needs bubblewrap to make a network namespace, "
+                       "and it can't here (are unprivileged user namespaces "
+                       "allowed?): " + (said or "it didn't say it had one in 5s"
+                                        if slow else said or f"status {proc.returncode}"))
 
 
 def in_network(pid, cmd):
@@ -1320,7 +1330,7 @@ class Session(Screen):
         return got
 
     def _start_net(self):
-        proc, self._net_pid = own_network(self._known_env())
+        proc, self._net_pid = own_network(self._known_env(), "--net loopback")
         self._procs.append(proc)
 
     def _probe_sandbox(self):

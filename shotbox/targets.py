@@ -17,6 +17,7 @@ config, with:
 """
 
 import argparse
+import ctypes
 import importlib
 import ipaddress
 import json
@@ -32,7 +33,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .session import SessionError, in_network, own_network
@@ -204,15 +205,83 @@ class Lease:
         """A port of the host's that is `port` in the lease's network."""
         listener = socket.create_server(("127.0.0.1", 0))
         here = listener.getsockname()[1]
-        self.hand(listener, port, self.net)
+        self.hand(listener, port, self.net, os.getuid())
         return here
 
-    def hand(self, listener, port, net):
-        """Send `listener`'s connections to `port` in the network `net`."""
+    def hand(self, listener, port, net, uid=""):
+        """Send `listener`'s connections to `port` in the network `net`: with
+        a `uid`, only those that are its, from the host."""
         with listener:
-            self.spawn([sys.executable, "-m", "shotbox.targets", "relay",
-                        str(listener.fileno()), str(port)], net=net,
-                       pass_fds=(listener.fileno(),))
+            return subprocess.Popen([sys.executable, "-m", "shotbox.targets", "relay", str(net),
+                                     str(listener.fileno()), str(port), str(uid)],
+                                    stdin=subprocess.DEVNULL, pass_fds=(listener.fileno(),))
+
+    def guard(self, net):
+        """Let nothing but our relays connect to what listens in `net`."""
+        subprocess.run([sys.executable, "-m", "shotbox.targets", "guard", str(net)],
+                       stdin=subprocess.DEVNULL, check=True)
+
+
+def join(pid):
+    """Move this process into an own_network(). What in_network() runs has no
+    rights over it: they go at exec."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.setns(os.pidfd_open(pid), 0x10000000 | 0x40000000):     # CLONE_NEWUSER, CLONE_NEWNET
+        raise OSError(ctypes.get_errno(), "setns")
+
+
+MARK = 1    # on our relays' sockets
+
+
+def guard():
+    nft = ctypes.CDLL("libnftables.so.1")
+    nft.nft_ctx_new.restype = ctypes.c_void_p
+    # Only what opens a connection: those made before stay.
+    return nft.nft_run_cmd_from_buffer(ctypes.c_void_p(nft.nft_ctx_new(0)), f"""
+        table inet shotbox {{
+            chain out {{
+                type filter hook output priority 0;
+                meta mark != {MARK} tcp flags & (syn | ack) == syn reject with tcp reset
+                meta mark != {MARK} meta l4proto udp drop
+            }}
+        }}
+        """.encode())
+
+
+@contextmanager
+def tables():
+    """This network's connections, wherever this process goes next."""
+    with open("/proc/net/tcp") as four, open("/proc/net/tcp6") as six:
+        yield four, six
+
+
+def owned(conn, tables, uid):
+    """Whether the other end of `conn`, on this machine, is `uid`'s."""
+    def end(address):   # as the kernel writes it, at the end of an IPv6 one too
+        ip = int.from_bytes(socket.inet_aton(address[0]), sys.byteorder)
+        return f"{ip:08X}:{address[1]:04X}"
+    here, there = end(conn.getsockname()), end(conn.getpeername())
+    for table in tables:
+        table.seek(0)
+        for row in map(str.split, table):
+            if row[1].endswith(there) and row[2].endswith(here):
+                # One that's closed has no inode, and says it's root's.
+                return row[9] != "0" and int(row[7]) == uid
+    return False
+
+
+def relay_to(net, listener, port, uid):
+    def upstream(conn):
+        if uid and not owned(conn, host, int(uid)):
+            raise OSError("not the owner's")
+        s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, MARK)
+        s.settimeout(10)
+        s.connect(("127.0.0.1", port))
+        return s
+    with tables() as host:
+        join(net)
+        relay(listener, upstream)
 
 
 def relay(listener, upstream):
@@ -250,6 +319,8 @@ def public(host, port):
     """A connection to `host`, if it's on the internet: never this
     machine or a network it's on. IPv4 only, since a LAN's IPv6 addresses
     look like anyone's."""
+    if port not in (80, 443):
+        raise OSError(f"{port} isn't a port of the web's")
     out = subprocess.run(["ip", "-4", "-j", "addr"], capture_output=True, check=True).stdout
     near = [ipaddress.ip_network(f"{a['local']}/{a['prefixlen']}", strict=False)
             for link in json.loads(out) for a in link["addr_info"]]
@@ -292,21 +363,29 @@ def web(conn):
 
 def keep(lease):
     """The unit's own process: starts the target, and lasts as long as the
-    process it's for."""
+    processes it's for: `up`, until that has told of the lease, and its owner."""
     db = database()
     db.execute("BEGIN IMMEDIATE")   # once `up` has committed it
     row = db.execute("SELECT * FROM leases WHERE id = ?", (lease,)).fetchone()
     db.execute("COMMIT")
     asked = json.loads(row["asked"])
-    try:
-        owner = os.pidfd_open(asked["owner"])
-    except OSError:
-        return
-    if born(asked["owner"]) != asked["born"]:
-        return
+    needs = {}
+    for who in {"up", "owner"} & asked.keys():
+        pid, since = asked[who]
+        try:
+            needs[who] = os.pidfd_open(pid)
+        except OSError:
+            return
+        if born(pid) != since:
+            return
 
     def watch():
-        select.select([owner], [], [])
+        ended = select.select([*needs.values()], [], [])[0]
+        if ended == [needs["up"]]:
+            with closing(database()) as db:
+                row = db.execute("SELECT asked FROM leases WHERE id = ?", (lease,)).fetchone()
+            if row and "up" not in json.loads(row["asked"]):
+                select.select([needs["owner"]] if "owner" in needs else [], [], [])
         os._exit(0)
     threading.Thread(target=watch, daemon=True).start()
     try:
@@ -326,13 +405,15 @@ def up(a):
     if conf is None:
         raise SessionError(f"no target {a.name} in the config")
     kind = adapter(a.name, conf)
-    owner = a.owner or os.getppid()
     asked = {"config": conf, "ports": a.port, "internet": a.internet,
-             "owner": owner, "born": born(owner)}
-    if asked["born"] is None:
-        raise SessionError(f"there's no process {owner} to hold the lease")
+             "up": [os.getpid(), born(os.getpid())]}
+    if a.owner:
+        asked["owner"] = [a.owner, born(a.owner)]
+        if asked["owner"][1] is None:
+            raise SessionError(f"there's no process {a.owner} to hold the lease")
     # As a failure would, end a lease nobody has been told of.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda n, _: sys.exit(128 + n))
     lease = secrets.token_hex(4)
     state = home("STATE", ".local/state") / "targets"
     log = state / f"{a.name}.log"
@@ -352,12 +433,14 @@ def up(a):
                                    *filter(None, sys.path)]), "PATH": os.environ["PATH"],
            "XDG_STATE_HOME": str(state.parent.parent)}
     try:
+        # "truncate:" would empty it again for ExecStopPost.
+        log.unlink(missing_ok=True)
         # Before the commit, or another asker would see a lease with no unit.
         got = subprocess.run(
             ["systemd-run", "--user", "--quiet", "--collect", "--service-type=exec",
              f"--unit={unit(lease)}", f"--property=RuntimeMaxSec={a.seconds}",
              # Nothing it leaves is kept, so nothing gets to save it.
-             "--property=KillSignal=SIGKILL", f"--property=StandardOutput=truncate:{log}",
+             "--property=KillSignal=SIGKILL", f"--property=StandardOutput=append:{log}",
              "--property=StandardError=inherit",
              f'--property=ExecStopPost=/bin/rm -rf -- "{state / lease}"',
              *[f"--setenv={k}={v}" for k, v in env.items()],
@@ -379,6 +462,8 @@ def up(a):
         info = json.loads(row["info"])
         print(json.dumps({"lease": lease, "target": a.name, **info, "ports": a.port,
                           "actions": sorted(kind.actions)}), flush=True)
+        del asked["up"]
+        db.execute("UPDATE leases SET asked = ? WHERE id = ?", (json.dumps(asked), lease))
     except BaseException:
         end(db, lease)
         raise
@@ -461,7 +546,7 @@ def main(argv):
     q.add_argument("--internet", action="store_true",
                    help="let it reach the web, though never the LAN")
     q.add_argument("--owner", type=int, metavar="PID",
-                   help="end it when this process does (default: what ran this command)")
+                   help="end it when this process does too")
     q.set_defaults(run=up)
     q = sub.add_parser("act", help=f"do what WebDriver can't; exits {UNSUPPORTED} if this "
                                    "target can't either")
@@ -481,7 +566,9 @@ def main(argv):
 if __name__ == "__main__":
     if sys.argv[1] == "keep":
         keep(sys.argv[2])
+    elif sys.argv[1] == "guard":
+        join(int(sys.argv[2]))
+        sys.exit(guard())
     else:
-        to = int(sys.argv[3])
-        relay(socket.socket(fileno=int(sys.argv[2])),
-              lambda _: socket.create_connection(("127.0.0.1", to), 10))
+        net, fd, to = map(int, sys.argv[2:5])
+        relay_to(net, socket.socket(fileno=fd), to, sys.argv[5])

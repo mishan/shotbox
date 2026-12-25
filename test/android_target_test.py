@@ -81,6 +81,16 @@ def reaches(sh, host, port):
     return "200 OK" in said
 
 
+def emulator(lease):
+    """The pid of a lease's emulator, and what listens in its network."""
+    group = targets.systemctl("show", "-P", "ControlGroup", targets.unit(lease)).stdout.strip()
+    pid, = (p for p in Path(f"/sys/fs/cgroup{group}/cgroup.procs").read_text().split()
+            if Path(f"/proc/{p}/comm").read_text().startswith("qemu-system"))
+    rows = [line.split() for t in ("tcp", "tcp6")
+            for line in Path(f"/proc/{pid}/net/{t}").read_text().splitlines()[1:]]
+    return pid, sorted({int(r[1].split(":")[1], 16) for r in rows if r[3] == "0A"})
+
+
 def lan():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.connect(("192.0.2.1", 9))
@@ -120,6 +130,17 @@ def main():
                           ("the internet", "1.1.1.1", 80)):
         out = sh(f"timeout 5 nc -w 3 {host} {p} </dev/null >/dev/null 2>&1; echo $?")
         check(out != "0" and not reaches(sh, host, p), f"the guest doesn't reach {what}")
+
+    pid, ports = emulator(got["lease"])
+    out = sh(f"for p in {' '.join(map(str, ports))}; do timeout 5 nc -w 3 10.0.2.2 $p "
+             "</dev/null >/dev/null 2>&1 && echo $p; done; true").split()
+    check({5554, 5555} < set(ports) and not out,
+          f"of what listens beside the emulator, {ports}, the guest reaches none: {out}")
+    seen = Path(f"/proc/{pid}/root")
+    hidden = [d for d in (Path.home(), Path("/run/user")) if any(d.iterdir())]
+    out = [str(d) for d in hidden if len(list((seen / str(d)[1:]).iterdir())) > 1]
+    check(hidden and not out, f"the emulator doesn't see {hidden}: {out}")
+    check(reaches(sh, "localhost", port), "and the port it was given still answers")
 
     s = "/session/" + ask(got, "POST", "/session", {
         "capabilities": {"alwaysMatch": got["capabilities"]}})["sessionId"]

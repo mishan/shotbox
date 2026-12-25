@@ -2,15 +2,24 @@
 """shotbox target's leases, with a made-up kind of target that is a real
 process: how each ends, and that nothing is left. test/targets_test.py."""
 
+import http.server
 import json
 import os
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve()
+sys.path.insert(0, str(HERE.parent.parent))
+from shotbox import session, targets  # noqa: E402
+
 SB = str(HERE.parent.parent / "bin/shotbox")
 fails = 0
 
@@ -44,7 +53,99 @@ def check(ok, what):
     fails += not ok
 
 
+def peers():
+    """Whose a connection is, for each family a client may use."""
+    with socket.create_server(("127.0.0.1", 0)) as server, targets.tables() as tables:
+        for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::ffff:127.0.0.1")):
+            with socket.socket(family) as client:
+                client.connect((host, server.getsockname()[1]))
+                conn, _ = server.accept()
+                with conn:
+                    check(targets.owned(conn, tables, os.getuid())
+                          and not targets.owned(conn, tables, os.getuid() + 1),
+                          f"a peer is known by its uid, over {family.name}")
+                    client.close()
+                    check(not targets.owned(conn, tables, os.getuid())
+                          and not targets.owned(conn, tables, 0), "one that's gone is nobody's")
+
+
+def relayed():
+    """The host's way in, with the lease's owner and with another uid as it."""
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+    asked = []
+    proc, net = session.own_network()
+    lease = targets.Lease({"id": "x", "target": "x", "net": net, "asked": "{}"})
+    server = http.server.HTTPServer(("127.0.0.1", 0), Page, bind_and_activate=False)
+    server.socket.close()
+    server.socket = lease.listen()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for uid in (os.getuid(), os.getuid() + 1):
+            with mock.patch("os.getuid", return_value=uid):
+                port = lease.expose(server.socket.getsockname()[1])
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/{uid}", timeout=10).close()
+            except OSError:
+                pass
+        check(asked == [f"/{os.getuid()}"], f"only its owner gets through to a lease {asked}")
+    finally:
+        os.killpg(proc.pid, signal.SIGKILL)
+        for pid in Path(f"/proc/self/task/{os.getpid()}/children").read_text().split():
+            os.kill(int(pid), signal.SIGKILL)
+
+
+def interrupted():
+    made = []
+
+    def interrupt(fd, proc):
+        made.append((proc, real(fd, proc)))
+        raise KeyboardInterrupt
+    real = session.sandboxed_pid
+    with mock.patch.object(session, "sandboxed_pid", interrupt):
+        try:
+            session.own_network()
+        except KeyboardInterrupt:
+            pass
+    (proc, pid), = made
+    end = time.monotonic() + 5      # init reaps what bwrap ran
+    while (left := [p for p in (proc.pid, pid) if Path(f"/proc/{p}").exists()]) \
+            and time.monotonic() < end:
+        time.sleep(0.1)
+    check(pid != proc.pid and not left, "an interrupted own_network leaves nothing")
+    if left:
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+def web_ports():
+    with mock.patch("socket.create_connection") as connect:
+        for port in (22, 80, 443, 8080):
+            try:
+                targets.public("1.1.1.1", port)
+            except OSError:
+                pass
+    tried = [c.args[0][1] for c in connect.call_args_list]
+    check(tried == [80, 443], f"--internet is the web's ports only {tried}")
+
+
 def main(tmp):
+    for test in (peers, relayed, interrupted, web_ports):
+        try:
+            test()
+        except Exception as e:
+            check(False, f"{test.__name__}: {e!r}")
+    (tmp / "bin").mkdir()
+    (tmp / "bin/bwrap").write_text("#!/bin/sh\nexit 1\n")
+    (tmp / "bin/bwrap").chmod(0o755)
+    r = subprocess.run([SB, "run", "--net", "loopback", "--", "true"], capture_output=True,
+                       text=True, env=dict(os.environ, PATH=f"{tmp}/bin:{os.environ['PATH']}"))
+    check("--net loopback needs bubblewrap" in r.stderr, f"--net loopback's error names it {r.stderr}")
     pid = tmp / "pid"
     (tmp / "shotbox").mkdir()
     (tmp / "shotbox/targets.toml").write_text("".join(
@@ -90,6 +191,10 @@ def main(tmp):
               and sum("has it" in err for _, err in said) == 1, "of two askers at once, one gets it")
         check(sb("down", "--all").returncode == 0 and gone(0.5), "down --all ends it")
 
+        r = subprocess.run(["sh", "-c", '"$@"; exit $?', "sh", SB, "target", "up", "one"],
+                           env=env, capture_output=True, text=True)
+        check(r.returncode == 0 and not gone(1), "with no owner, it outlasts the shell too")
+        sb("down", "--all")
         owner = subprocess.Popen(["sleep", "300"])
         r = sb("up", "one", "--owner", str(owner.pid))
         check(r.returncode == 0 and not gone(1), "a lease outlasts the command that asked")
@@ -102,13 +207,16 @@ def main(tmp):
         r = sb("up", "breaks")
         check(r.returncode == 1 and "halfway" in r.stderr and gone(0.5),
               "a start that fails halfway says why, and leaves nothing")
-        pid.unlink()
-        asking = subprocess.Popen([SB, "target", "up", "hangs"], env=env)
-        while not pid.exists() or not pid.read_text():
-            time.sleep(0.1)
-        asking.terminate()
-        asking.wait()
-        check(gone(0.5), "stopping up as it waits ends the lease")
+        for how in (signal.SIGTERM, signal.SIGHUP, signal.SIGKILL):
+            pid.unlink()
+            asking = subprocess.Popen([SB, "target", "up", "hangs"], env=env)
+            while not pid.exists() or not pid.read_text():
+                time.sleep(0.1)
+            asking.send_signal(how)
+            asking.wait()
+            check(gone(5 if how == signal.SIGKILL else 0.5),
+                  f"{how.name} to up as it waits ends the lease")
+            sb("down", "--all")
         r = sb("up", "big")
         check(r.returncode == 1 and "needs 99999 GB" in r.stderr and " GB is" in r.stderr,
               "too little memory is refused, with both numbers")

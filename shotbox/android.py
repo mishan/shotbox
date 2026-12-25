@@ -4,6 +4,8 @@ chromedriver, on a phone resumed from a snapshot."""
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -54,6 +56,7 @@ class Android:
                "screenshot")
 
     def __init__(self, conf):
+        self.relays = []
         self.sdk, self.driver = Path(conf["sdk"]), Path(conf["chromedriver"])
         self.image = conf["image"].strip("/")
         self.ram_mb, self.cores = conf.get("ram_mb", 4096), conf.get("cores", 4)
@@ -66,6 +69,8 @@ class Android:
                      self.sdk / "system-images" / self.image / "system.img"):
             if not path.exists():
                 return f"there's no {path}"
+        if not shutil.which("nft", path=f"{os.environ['PATH']}:/usr/sbin"):
+            return "there's no nft: install nftables"
         if not os.access("/dev/kvm", os.R_OK | os.W_OK):
             return "/dev/kvm isn't there, or isn't yours to use"
 
@@ -74,15 +79,26 @@ class Android:
         return dict(os.environ, HOME=str(lease.base), ANDROID_USER_HOME=str(lease.base),
                     ANDROID_AVD_HOME=str(lease.base), ANDROID_HOME=str(self.sdk),
                     ANDROID_SDK_ROOT=str(self.sdk), TMPDIR=str(lease.scratch),
-                    ANDROID_TMP=str(lease.scratch))
+                    ANDROID_TMP=str(lease.scratch), XDG_RUNTIME_DIR=str(lease.scratch))
 
     def spawn(self, lease, *cmd, net=None):
-        """What writes to its home as it runs, with this lease's copy of the
-        base there, whose own paths are in the snapshot."""
+        """What a hostile phone may take over, so with little to see or write
+        to. This lease's copy of the base is where the base was, whose own
+        paths are in the snapshot."""
+        base, scratch, sdk = (p.resolve() for p in (lease.base, lease.scratch, self.sdk))
+        # Parts of an SDK may be links to another one's, in the home folder.
+        needs = {self.driver.resolve(), *(p.resolve() for p in sdk.iterdir())}
+        needs = [sdk, *(p for p in needs if not p.is_relative_to(sdk))]
+        view = ["bwrap", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/",
+                "--proc", "/proc", "--dev", "/dev", "--dev-bind", "/dev/kvm", "/dev/kvm",
+                "--tmpfs", Path.home().resolve(), "--tmpfs", "/run/user", "--tmpfs", "/tmp",
+                *(x for p in needs for x in ("--ro-bind", p, p)),
+                "--bind", scratch, scratch, "--bind", self.home(lease).resolve(), base, "--"]
+        return lease.spawn([*map(str, view), *map(str, cmd)], net=net, env=self.env(lease))
+
+    def home(self, lease):
         copy = lease.scratch / "base"
-        over = ["bwrap", "--dev-bind", "/", "/", "--bind", str(copy), str(lease.base), "--"]
-        return lease.spawn([*(over if copy.exists() else []), *map(str, cmd)],
-                           net=net, env=self.env(lease))
+        return copy if copy.exists() else lease.base
 
     def adb(self, lease, *args, **kw):
         return lease.run([str(self.adb_path), "-s", SERIAL, *args], env=self.env(lease), **kw)
@@ -99,8 +115,11 @@ class Android:
              "-no-boot-anim", "-no-metrics", "-gpu", "swiftshader_indirect",
              *options, net=net)
 
-        for port in (5554, 5555):   # its console, and the phone's adb
-            lease.hand(lease.listen(port), port, net)
+        for relay in self.relays:   # an earlier boot's, which have the ports
+            relay.kill()
+            relay.wait()
+        # Its console, and the phone's adb.
+        self.relays = [lease.hand(lease.listen(port), port, net) for port in (5554, 5555)]
 
         def booted():
             if proc.poll() is not None:
@@ -113,6 +132,10 @@ class Android:
             until(booted, "the phone to boot", 300)
         except SystemExit as e:
             raise SessionError(str(e)) from None
+        token = self.home(lease) / ".emulator_console_auth_token"
+        if not token.exists() or not token.read_text().strip():
+            raise SessionError("the emulator's console asks for no token")
+        lease.guard(net)
         return proc
 
     def tools(self, lease):
@@ -120,7 +143,7 @@ class Android:
         return (self.spawn(lease, self.adb_path, "--one-device", "none", "server", "nodaemon"),
                 self.spawn(lease, self.driver, f"--port={DRIVER}"))
 
-    def prepare(self, lease):
+    def prepare(self, lease, url):
         """The snapshot every lease resumes: booted once, and set up."""
         avd = lease.base / "phone.avd"
         avd.mkdir()
@@ -139,17 +162,23 @@ class Android:
             self.shell(lease, f"settings put global {scale}_scale 0")
         self.shell(lease, "settings put secure show_ime_with_hard_keyboard 1; "
                           "svc power stayon true; wm dismiss-keyguard")
-        self.works(lease)
+        self.works(lease, url)
         self.adb(lease, "emu", "avd", "snapshot", "save", "clean", timeout=180)
         return proc
 
     def start(self, lease):
         made = json.dumps([PREPARED, self.image, self.ram_mb, self.cores])
+        url = f"http://127.0.0.1:{lease.expose(DRIVER)}"
         if not lease.base_is(made):
             lease.new_base()
-            for proc in (*self.tools(lease), self.prepare(lease)):
-                proc.kill()
+            for proc in (*self.tools(lease), self.prepare(lease, url)):
+                # bwrap itself would go before what it runs has.
+                inside = Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text()
+                os.kill(int(inside), signal.SIGKILL)
                 proc.wait()
+            # They hold a process number that the next emulator's own view has too.
+            for lock in (lease.base / "phone.avd").glob("*.lock"):
+                shutil.rmtree(lock) if lock.is_dir() else lock.unlink()
             lease.base_done(made)
         subprocess.run(["cp", "-a", "--reflink=auto", "--sparse=always", str(lease.base),
                         str(lease.scratch / "base")], check=True)
@@ -161,16 +190,13 @@ class Android:
             from .targets import web
             port = self.adb(lease, "reverse", "tcp:0", f"tcp:{lease.let_in(web)}").decode()
             self.shell(lease, f"settings put global http_proxy localhost:{port.strip()}")
-        self.works(lease)
-        return {"webdriver": f"http://127.0.0.1:{lease.expose(DRIVER)}",
-                "capabilities": CAPABILITIES}
+        self.works(lease, url)
+        return {"webdriver": url, "capabilities": CAPABILITIES}
 
-    def works(self, lease):
+    def works(self, lease, url):
         """A touch on the glass reaches a page that WebDriver opened."""
-        port = lease.expose(DRIVER)
-
         def ask(method, path, body=None):
-            req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
+            req = urllib.request.Request(url + path, method=method,
                                          data=None if body is None else json.dumps(body).encode())
             try:
                 with urllib.request.urlopen(req, timeout=90) as r:

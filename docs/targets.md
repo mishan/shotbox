@@ -30,15 +30,16 @@ ram_mb = 4096      # the phone's own (default 4096)
 cores = 4
 ```
 
-It needs Python 3.11, the user's systemd, bubblewrap and `/dev/kvm`. The
+It needs Python 3.11, the user's systemd, bubblewrap, nftables and `/dev/kvm`. The
 image has to be one whose Chrome lets itself be debugged, as `google_apis`
 ones do. The wrong chromedriver fails `up`, which says which Chrome it met.
 
 ## Leases
 
-A lease ends at `down`, when the process that ran `up` ends (`--owner PID`
-names another: in a script, a shell that lasts), or when its time is up,
-counted from asking (`--for 90s`, `30m`, `2h`; 30 minutes by default). It
+A lease ends at `down`, or when its time is up, counted from asking
+(`--for 90s`, `30m`, `2h`; 30 minutes by default). In a script, add
+`--owner $$`: the lease then ends with the script too, however that ends.
+Only you can tell which process lasts, so without it none is watched. It
 is a unit of the user's systemd, `shotbox-target-LEASE`, so all it started
 ends with it. One target has one lease at a time; another `up` fails,
 naming it.
@@ -51,8 +52,14 @@ dropped at the end, so it takes that much disk again while it's on.
 
 The phone reaches the ports it was given and nothing else: not this
 machine's others, the LAN or the internet. `--internet` lets it reach the
-web, by an HTTP proxy that refuses this machine and its networks. What
-ignores the system's proxy, and IPv6, stay cut off.
+web, ports 80 and 443, by an HTTP proxy that refuses this machine and its
+networks. What ignores the system's proxy, and IPv6, stay cut off. One way
+in remains: a router may loop its own public address back, so the phone can
+reach what the router serves or forwards there on those two ports.
+
+Only your own programs can use the `webdriver` URL; other accounts' are cut
+off. The emulator, adb and chromedriver see no home folder, `/run/user` or
+`/tmp`, and write only to the lease's own files.
 
 ## Actions
 
