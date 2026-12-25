@@ -137,9 +137,15 @@ def main():
     check({5554, 5555} < set(ports) and not out,
           f"of what listens beside the emulator, {ports}, the guest reaches none: {out}")
     seen = Path(f"/proc/{pid}/root")
-    hidden = [d for d in (Path.home(), Path("/run/user")) if any(d.iterdir())]
-    out = [str(d) for d in hidden if len(list((seen / str(d)[1:]).iterdir())) > 1]
+    hidden = [d for d in (Path.home(), Path("/run/user"), Path("/var")) if any(d.iterdir())]
+    out = [str(d) for d in hidden if len([*(seen / str(d)[1:]).glob("*")]) > 1]
     check(hidden and not out, f"the emulator doesn't see {hidden}: {out}")
+    # A read-only one can still be connected to, and some, as docker's, give root.
+    rows = Path("/proc/net/unix").read_text().splitlines()[1:]
+    sockets = {r.split()[7] for r in rows if len(r.split()) > 7 and r.split()[7][0] == "/"}
+    sockets = [p for p in sockets if os.access(p, os.W_OK)]
+    out = [p for p in sockets if (seen / p[1:]).exists()]
+    check(sockets and not out, f"of {len(sockets)} sockets here, the emulator sees none: {out}")
     check(reaches(sh, "localhost", port), "and the port it was given still answers")
 
     s = "/session/" + ask(got, "POST", "/session", {

@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from itertools import chain
 from pathlib import Path
 
 from .session import SessionError, own_network
@@ -82,17 +83,23 @@ class Android:
                     ANDROID_TMP=str(lease.scratch), XDG_RUNTIME_DIR=str(lease.scratch))
 
     def spawn(self, lease, *cmd, net=None):
-        """What a hostile phone may take over, so with little to see or write
-        to. This lease's copy of the base is where the base was, whose own
+        """What a hostile phone may take over, so it sees only what it needs:
+        a socket can be connected to on a read-only disk, and docker's gives
+        root. This lease's copy of the base is where the base was, whose own
         paths are in the snapshot."""
         base, scratch, sdk = (p.resolve() for p in (lease.base, lease.scratch, self.sdk))
         # Parts of an SDK may be links to another one's, in the home folder.
         needs = {self.driver.resolve(), *(p.resolve() for p in sdk.iterdir())}
         needs = [sdk, *(p for p in needs if not p.is_relative_to(sdk))]
-        view = ["bwrap", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/",
+        # Links into /usr, or folders where a system has them apart.
+        top = [Path(p) for p in ("/bin", "/sbin", "/lib", "/lib32", "/lib64")]
+        system = [("--symlink", os.readlink(p), p) if p.is_symlink() else ("--ro-bind", p, p)
+                  for p in top if p.exists()]
+        view = ["bwrap", "--unshare-pid", "--die-with-parent",
+                "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", *chain(*system),
                 "--proc", "/proc", "--dev", "/dev", "--dev-bind", "/dev/kvm", "/dev/kvm",
-                "--tmpfs", Path.home().resolve(), "--tmpfs", "/run/user", "--tmpfs", "/tmp",
-                *(x for p in needs for x in ("--ro-bind", p, p)),
+                "--dir", "/tmp",
+                *chain(*(("--ro-bind", p, p) for p in needs)),
                 "--bind", scratch, scratch, "--bind", self.home(lease).resolve(), base, "--"]
         return lease.spawn([*map(str, view), *map(str, cmd)], net=net, env=self.env(lease))
 
@@ -135,6 +142,8 @@ class Android:
         token = self.home(lease) / ".emulator_console_auth_token"
         if not token.exists() or not token.read_text().strip():
             raise SessionError("the emulator's console asks for no token")
+        # Not before: as it boots, its own parts connect to each other. Until
+        # now it has run nothing but the base, which is ours.
         lease.guard(net)
         return proc
 
