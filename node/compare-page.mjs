@@ -130,7 +130,8 @@ export const compare = async ({ before, after, most, cut = false }) =>
         between(to.i, to.j);
         rows.push([i++, j++]);
     }
-    /* Under a page shorter than its window there's only the window. */
+    /* Under a page shorter than its window there's only the window, and what a
+       cut one had further down than the other's end isn't gone from it. */
     const off = (h, most) =>
     {
         let n = 0;
@@ -139,7 +140,7 @@ export const compare = async ({ before, after, most, cut = false }) =>
         return n;
     };
     const down = run.length ? run.at(-1).j - run.at(-1).i : 0;
-    between(a.height - off(ha, down), b.height - off(hb, -down));
+    between(a.height - off(ha, a.height + down - b.height), b.height - off(hb, b.height - down - a.height));
 
     /* A row only in one and the same as its neighbor: where a page below
        something new is moved by a part of a pixel, spaces round to one more

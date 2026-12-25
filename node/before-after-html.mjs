@@ -194,10 +194,11 @@ const script = () =>
         stage.onpointercancel = () => { from = null; };
         stage.onpointerup = (e) =>
         {
-            if (!from || document.body.dataset.how !== 'flip')
-                return;
-            const x = e.clientX - from.x, y = e.clientY - from.y;
+            const down = from;
             from = null;
+            if (!down || document.body.dataset.how !== 'flip')
+                return;
+            const x = e.clientX - down.x, y = e.clientY - down.y;
             /* The next picture comes from the right, as in any album. */
             if (Math.abs(x) > 30 && Math.abs(x) > Math.abs(y))
                 show(x < 0 ? 1 : 0);
@@ -243,7 +244,7 @@ export const reportHtml = ({ title, versions, date, changed, same, missing, doub
     const unsure = group(doubted, (v) => JSON.stringify([v.page, doubts(v)])).map((l) =>
         `<li><b>${esc(l[0].page)}</b>${l.some((v) => v.pixels) ? ' (changed)' : ''}: ${esc(doubts(l[0]).join('; '))}<br><small>${l.map(pair).join('; ')}</small></li>`);
     const count = (list) => new Set(list.map((v) => v.page)).size;
-    const masks = group(views.flatMap((v) => v.masks), (m) => JSON.stringify([m.selector, m.reason]))
+    const masks = group([...new Set([...views, ...doubted])].flatMap((v) => v.masks), (m) => JSON.stringify([m.selector, m.reason]))
         .map((l) => ({ ...l[0], count: Math.max(...l.map((m) => Math.max(...m.counts))), views: l.filter((m) => m.counts.some(Boolean)).length }));
 
     const lost = group(missing, (v) => JSON.stringify([v.page, v.failed])).map((l) =>

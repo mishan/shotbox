@@ -21,6 +21,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { reportHtml } from './before-after-html.mjs';
 import { compare, smaller } from './compare-page.mjs';
 import { nameOf } from './shoot.mjs';
+import { verdict } from './verdict.mjs';
+import { fresh, why, within } from './visit.mjs';
 
 /* Places shown in a view. A page with more is another page. */
 const PLACES = 30;
@@ -38,77 +40,61 @@ export async function beforeAfter (browser, before, after, {
 {
     if (!out)
         throw new TypeError('beforeAfter: say where the page goes (out)');
-    const [was, is, to] = await Promise.all([before, after, out].map((dir) => fs.realpath(dir).catch(() => path.resolve(dir))));
+    const [was, is] = await Promise.all([before, after].map((dir) => fs.realpath(dir).catch(() => path.resolve(dir))));
     if (was === is)
         throw new TypeError(`beforeAfter: ${before} is both runs`);
-    /* Its pictures would be cleared away before they're read. */
-    if (to === was || to === is)
-        throw new TypeError(`beforeAfter: ${out} is one of the runs it compares`);
     const start = Date.now(), runs = [await read(before), await read(after)];
     const [a, b] = runs.map((r) => r.settings);
     for (const what of Object.keys({ ...a, ...b }))
         if (!isDeepStrictEqual(a[what], b[what]))
             throw new Error(`beforeAfter: the runs differ in ${what}: ${JSON.stringify(a[what])}, ${JSON.stringify(b[what])}`);
+    for (const what of ['height', 'browser', 'accept', 'time'])
+        if (a[what] === undefined || a[what] === null && what !== 'time')
+            throw new Error(`beforeAfter: neither run says its ${what}`);
     const names = [...new Set([...runs[1].views.keys(), ...runs[0].views.keys()])];
     if (!names.length)
         throw new Error('beforeAfter: no views in either run');
 
-    await fs.rm(path.join(out, 'index.html'), { force: true });
-    await fs.rm(path.join(out, 'pictures'), { recursive: true, force: true });
-    await fs.mkdir(path.join(out, 'pictures'), { recursive: true });
+    await fresh('beforeAfter', out);
 
     let bytes = 0;
-    const one = async (tab, name, n) =>
+    const one = async (ask, name, n) =>
     {
-        const sides = runs.map((r) => r.views.get(name)), known = sides[1] ?? sides[0];
-        const failed = sides.map((v) => v ? v.failed : 'not in this run');
-        const { page, width, theme, textSize } = known;
-        const view = { page, width, theme, textSize, failed, pictures: [null, null], pixels: 0, share: 0, places: [], more: 0, rounding: [],
-            masks: [...new Map(sides.flatMap((v) => v?.masks ?? []).map((m) => [m.selector, m])).values()].map(({ selector, reason }) => ({ selector, reason,
-                counts: sides.map((v) => v?.masks.find((m) => m.selector === selector)?.boxes.length ?? 0) })),
-            doubts: [...new Set(sides.flatMap((v) => v?.doubts ?? []))].map((doubt) =>
-            {
-                const has = sides.map((v) => v?.doubts.includes(doubt));
-                return { side: has[0] && has[1] ? null : has.indexOf(true), doubt };
-            }) };
-        const doubt = (words) => view.doubts.push({ side: null, doubt: words });
+        const sides = runs.map((r) => r.views.get(name)), { page, width, theme, textSize } = sides[1] ?? sides[0];
+        /* One that can't be read is as good as not drawn. */
+        const pngs = await Promise.all(sides.map((v) => v?.file ? fs.readFile(path.join(v.dir, v.file)).catch(() => null) : null));
+        const alike = pngs[0]?.equals(pngs[1] ?? Buffer.alloc(0)), small = [];
+        for (const [s, png] of pngs.entries())
+            small.push(s && alike ? small[0] : png && await ask(smaller, png.toString('base64')).catch(() => null));
+        const known = sides.map((v, s) => v?.failed === null && !small[s] ? { ...v, failed: 'its picture can\'t be read' } : v);
+        /* A picture's size, from the PNG's own header. */
+        const sizes = pngs.map((png, s) => small[s] ? [png.readUInt32BE(16), png.readUInt32BE(20)] : [0, 0]);
+        const masks = sides.map((v) => (v?.masks ?? []).flatMap((m) => m.boxes ?? []));
 
-        const pngs = await Promise.all(sides.map((v) => v && !v.failed ? fs.readFile(path.join(v.dir, v.file)) : null));
-        const save = async (png, side) =>
+        let found = null;
+        if (small[0] && small[1])
+            found = alike ? { pixels: 0, masked: null }
+                : await ask(compare, { ...Object.fromEntries(['before', 'after'].map((side, s) => [side, { png: pngs[s].toString('base64'), masks: masks[s] }])),
+                    most: PLACES, cut: sides.some((v) => v.cut) }).catch((e) => ({ why: why(e) }));
+        const { kind, failed, doubts } = verdict(known, { ...found, sizes });
+        const view = { kind, page, width, theme, textSize, failed, doubts, pictures: [null, null],
+            pixels: found?.pixels ?? 0, share: (found?.pixels ?? 0) / (width * a.height), places: found?.places ?? [], more: found?.more ?? 0, rounding: found?.rounding ?? [],
+            heights: sizes.map(([, h]) => h), widths: sizes.map(([w]) => w),
+            masks: [...new Map(sides.flatMap((v) => v?.masks ?? []).map((m) => [m.selector, m])).values()].map(({ selector, reason }) => ({ selector, reason,
+                counts: sides.map((v) => v?.masks?.find((m) => m.selector === selector)?.boxes?.length ?? 0) })) };
+
+        const save = async ({ type, data }, side) =>
         {
-            const { type, data } = await tab.evaluate(smaller, png.toString('base64'));
             const file = `pictures/${n + 1}-${side}.${type}`, body = Buffer.from(data, 'base64');
             await fs.writeFile(path.join(out, file), body);
             bytes += body.length;
             return file;
         };
-        /* Its size, from the PNG's own header. */
-        view.heights = pngs.map((png) => png?.readUInt32BE(20) ?? 0);
-        view.widths = pngs.map((png) => png?.readUInt32BE(16) ?? 0);
-
-        if (pngs[0] && pngs[1])
-        {
-            if (sides[0].path !== sides[1].path)
-                doubt(`it ended at ${sides[0].path} before, and at ${sides[1].path} after`);
-            for (const { selector } of view.masks)
-                if (!sides.every((v) => v.masks.some((m) => m.selector === selector)))
-                    doubt(`masked in one run only: ${selector}`);
-        }
-        const twins = pngs[0] && pngs[1]?.equals(pngs[0]);
-        if (pngs[0] && pngs[1] && !twins)
-        {
-            const [a, b] = pngs.map((png, s) => ({ png: png.toString('base64'), masks: sides[s].masks.flatMap((m) => m.boxes) }));
-            const { masked, ...found } = await tab.evaluate(compare, { before: a, after: b, most: PLACES,
-                cut: sides.some((v) => v.cut) });
-            Object.assign(view, found, { share: found.pixels / (width * known.height) });
-            if (masked)
-                doubt(`masked on one side only: ${masked.width} x ${masked.height} px at ${masked.x},${masked.y}`);
-        }
-        if (failed.some(Boolean) || view.pixels || view.doubts.length && !twins)
-            for (const [s, png] of pngs.entries())
-                view.pictures[s] = png && await save(png, ['before', 'after'][s]);
+        if (kind === 'same' || kind === 'doubted' && alike)
+            view.pictures.fill(await save(small[1], 'same'));
         else
-            view.pictures.fill(await save(pngs[1], 'same'));
+            for (const [s, picture] of small.entries())
+                view.pictures[s] = picture && await save(picture, ['before', 'after'][s]);
         return view;
     };
 
@@ -117,9 +103,16 @@ export async function beforeAfter (browser, before, after, {
     {
         await Promise.all(Array.from({ length: AT_ONCE }, async () =>
         {
-            const tab = await context.newPage();
+            let tab = await within(context.newPage());
+            /* A page that has crashed, or doesn't answer, answers nothing more. */
+            const ask = (what, of) => within(tab.evaluate(what, of)).catch(async (e) =>
+            {
+                await within(tab.close()).catch(() => {});
+                tab = await within(context.newPage());
+                throw e;
+            });
             for (const [n, name] of todo)
-                views[n] = await one(tab, name, n);
+                views[n] = await one(ask, name, n);
         }));
     }
     finally
@@ -127,16 +120,15 @@ export async function beforeAfter (browser, before, after, {
         await context.close();
     }
 
-    const missing = views.filter((v) => v.failed.some(Boolean)), drawn = views.filter((v) => !v.failed.some(Boolean));
-    const changed = drawn.filter((v) => v.pixels).sort((a, b) => Math.round(1000 * b.share) - Math.round(1000 * a.share));
-    /* Two pictures alike say nothing of a page if either may not be of it. */
-    const same = drawn.filter((v) => !v.pixels && !v.doubts.length), doubted = views.filter((v) => v.doubts.length);
+    const of = (kind) => views.filter((v) => v.kind === kind);
+    const missing = of('missing'), same = of('same'), doubted = views.filter((v) => v.doubts.length);
+    const changed = of('changed').sort((a, b) => Math.round(1000 * b.share) - Math.round(1000 * a.share));
     const pages = (list) => new Set(list.map((v) => v.page)).size;
 
     await fs.writeFile(path.join(out, 'index.html'),
         reportHtml({ title, versions, date, changed, same, missing, doubted, bytes, pages: pages(views), time: runs[0].settings.time,
             accepted: a.accept.map((a) =>
-                ({ ...a, views: names.filter((name) => runs.some((r) => r.views.get(name)?.accepted.includes(a.doubt))).length })) }));
+                ({ ...a, views: names.filter((name) => runs.some((r) => r.views.get(name)?.accepted?.includes(a.doubt))).length })) }));
 
     const text = [
         `${pages(changed)} of ${pages(views)} pages changed, in ${changed.length} of ${views.length} views; ${missing.length} not drawn on both sides${doubted.length ? `; ${pages(doubted)} can't be vouched for, in ${doubted.length} views` : ''}`,

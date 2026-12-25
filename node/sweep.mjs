@@ -253,8 +253,11 @@ export async function sweep (context, pages, {
         {
             const view = { ...at, groups: {} };
             views.push(view);
-            await visit(view, p).catch((e) => note(faults, view,
-                { id: `page ${p.url}`, kind: 'page', selector: 'html', name: '', box: null, detail: `${p.url}: ${why(e)}` }));
+            await visit(view, p).catch(async (e) =>
+            {
+                note(faults, view, { id: `page ${p.url}`, kind: 'page', selector: 'html', name: '', box: null, detail: `${p.url}: ${why(e)}` });
+                await open.drop(p.context ?? context);
+            });
         }
     }
     finally

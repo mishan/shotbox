@@ -21,6 +21,18 @@ const MOST_MS = 5000;
 const taken = (accept, line) => accept.find(({ doubt }) => typeof doubt === 'string' ? line === doubt : new RegExp(doubt).test(line));
 const WAITING = 'still waiting for';
 
+const parsed = (url) =>
+{
+    try
+    {
+        return new URL(url);
+    }
+    catch
+    {
+        return null;
+    }
+};
+
 /* What a page asked for, by the address it's told by: without its query, which
    may be anybody's, and without the page's own host. One isn't waited for only
    where `accept' has the whole line saying it's waited for: what takes its
@@ -28,10 +40,10 @@ const WAITING = 'still waiting for';
 export const network = (page, accept) =>
 {
     const out = new Map(), failed = new Map(), errors = new Set();
-    let during = null, last = 0, left = MOST_MS, asked = new Set(), spent = false;
+    let during = null, last = 0, left = MOST_MS, asked = new Set(), ever = new Set(), spent = false;
     const name = (url) =>
     {
-        const at = URL.canParse(url) ? new URL(url) : null, here = URL.canParse(page.url()) ? new URL(page.url()) : null;
+        const at = parsed(url), here = parsed(page.url());
         return !at || at.protocol === 'data:' ? url.slice(0, 40) : `${at.host === here?.host ? '' : at.origin}${at.pathname}`;
     };
     const known = (what) => accept.some(({ doubt }) => doubt === `${WAITING} ${what}`);
@@ -54,6 +66,7 @@ export const network = (page, accept) =>
         stir(name(r.url()));
         out.set(r, name(r.url()));
         asked.add(name(r.url()));
+        ever.add(name(r.url()));
         during?.add(name(r.url()));
     });
     page.on('response', (r) =>
@@ -72,23 +85,22 @@ export const network = (page, accept) =>
     page.on('pageerror', (e) => errors.add(String(e?.message ?? e).split('\n')[0].slice(0, 200)));
 
     return {
-        /* What's known of it by now, and of the pictures `seen' in it. */
-        doubts (seen)
+        /* What's known of it by now, and of the page's own pictures. */
+        doubts ({ broken, unloaded })
         {
-            for (const [kind, url] of seen)
-                if (kind === 'failed' && !failed.has(name(url)))
+            for (const url of broken)
+                if (!failed.has(name(url)))
                     failed.set(name(url), 'no picture');
             return [
-                ...[...during, ...seen.filter(([kind]) => kind === 'not loaded').map(([, url]) => name(url))].map((what) => [WAITING, what]),
+                ...[...during, ...unloaded.map(name)].map((what) => [WAITING, what]),
                 ...spent ? [['still busy with the network', `after ${MOST_MS / 1000} s`]] : [],
                 ...[...failed].map(([what, how]) => ['failed:', `${what} (${how})`]),
                 ...[...errors].map((what) => ['an error in its script:', what]),
-                ...seen.filter(([kind]) => !/^(failed|not loaded)$/.test(kind)),
             ];
         },
         clear ()
         {
-            [out, failed, errors, asked].forEach((s) => s.clear());
+            [out, failed, errors, asked, ever].forEach((s) => s.clear());
             during = null;
             left = MOST_MS;
             spent = false;
@@ -112,71 +124,13 @@ export const network = (page, accept) =>
             asked = new Set();
             return all;
         },
+        /* What's been asked for at all, but for what isn't waited for. */
+        ever: () => [...ever].filter((what) => !known(what)),
         /* What's out from here on, however briefly, and what's `still' being
            asked for: a picture taken in the meantime may be from before it
            came. */
         mark (still) { during = new Set([...still, ...out.values()]); },
     };
-};
-
-/* In a page or a frame: what's in it that its picture doesn't show, or shows
-   unfinished. `masks' are boxes that aren't looked at, and `seen' is what wake()
-   saw. */
-export const inspect = async ({ masks, inner, seen = new Map() }) =>
-{
-    const found = [], all = [];
-    const walk = (root) =>
-    {
-        for (const e of root.querySelectorAll('*'))
-        {
-            all.push(e);
-            if (e.shadowRoot)
-                walk(e.shadowRoot);
-        }
-    };
-    const name = (e) => `${e.localName}${e.id && `#${e.id}`}${[...e.classList].slice(0, 2).map((c) => `.${c}`).join('')}`;
-    const masked = (x, y, r) => masks.some((m) => m.x <= x && m.y <= y && m.x + m.width >= x + r.width && m.y + m.height >= y + r.height);
-    walk(document);
-
-    /* A page is drawn whole, a frame as big as it is. */
-    const top = document.documentElement, PART = 'only what shows was compared of';
-    all.shift();
-    if (inner && (top.scrollHeight > innerHeight + 1 || top.scrollWidth > innerWidth + 1))
-        found.push([PART, 'a frame']);
-
-    for (const e of all)
-    {
-        const r = e.getBoundingClientRect(), x = r.left + scrollX, y = r.top + scrollY;
-        if (!r.width || !r.height || !e.checkVisibility({ visibilityProperty: true })
-            || masked(x, y, r))
-            continue;
-        const { overflowX, overflowY } = getComputedStyle(e), scrolls = /auto|scroll/;
-        /* A body's own scrolling is its page's, unless <html> has some. */
-        if ((e !== document.body || getComputedStyle(top).overflow !== 'visible')
-            && (e.scrollHeight > e.clientHeight + 1 && scrolls.test(overflowY) || e.scrollWidth > e.clientWidth + 1 && scrolls.test(overflowX)))
-            found.push([PART, inner ? `${name(e)} in a frame` : name(e)]);
-        if (e.ariaBusy === 'true')
-            found.push(['it says it is still loading', name(e)]);
-        if (e.localName === 'img' && (e.currentSrc || e.src))
-        {
-            if (!e.complete)
-                found.push(['not loaded', e.currentSrc || e.src]);
-            else if (!await e.decode().then(() => true, () => false))
-                found.push(['failed', e.currentSrc || e.src]);
-        }
-    }
-
-    /* What went as it was left, with nothing in its place: a list that has
-       only the rows near the window, or a part that fades out again. */
-    const shows = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const spots = seen.size ? all.filter((e) => (e.matches('img, svg, canvas, video') || [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) && shows(e))
-        .map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height })) : [];
-    for (const [e, { x, y, width, height, text }] of seen)
-        if (e.isConnected ? !shows(e) && !(seen.has(e.parentElement) && !shows(e.parentElement))
-            : text && !spots.some((s) => s.x < x + width && s.x + s.width > x && s.y < y + height && s.y + s.height > y))
-            if (!masked(x, y, { width, height }))
-                found.push(['shown only while in view:', name(e)]);
-    return found;
 };
 
 /* A view's doubts, a line each so that one can be taken by its line, less those

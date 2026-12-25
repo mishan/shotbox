@@ -9,6 +9,8 @@
  * what sweep() and shoot() both go over.
  */
 
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 /* How long what's moving gets to stop. */
@@ -31,6 +33,16 @@ export const within = async (answer, ms = ANSWER_MS) =>
     {
         clearTimeout(timer);
     }
+};
+
+/* A folder to write in, with one for `pictures'. Whatever is in it already is
+   somebody's, if only an earlier run's, so there may be nothing. */
+export const fresh = async (who, out) =>
+{
+    await fs.mkdir(out, { recursive: true });
+    if ((await fs.readdir(out)).length)
+        throw new Error(`${who}: ${out} has something in it: name a new folder, or empty it first`);
+    await fs.mkdir(path.join(out, 'pictures'));
 };
 
 export const each = (list, key) => [...new Set(list.map(key))];
@@ -135,8 +147,8 @@ export const load = async (tab, p, view, height, quiet = null) =>
     await enlarge(tab, view);
 
     /* From elsewhere, or an address with a # in it wouldn't load again. */
-    await page.goto('about:blank');
-    const answer = await page.goto(p.url, { waitUntil: quiet ? 'domcontentloaded' : 'load' });
+    await page.goto('about:blank', { timeout: ANSWER_MS });
+    const answer = await page.goto(p.url, { waitUntil: quiet ? 'domcontentloaded' : 'load', timeout: ANSWER_MS });
     let first = answer?.request();
     while (first?.redirectedFrom())
         first = first.redirectedFrom();

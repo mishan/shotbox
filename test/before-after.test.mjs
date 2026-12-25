@@ -53,12 +53,13 @@ after(async () =>
 
 /* `site' is each page's body by its name, or a function giving it anew each
    time, or what to answer instead. */
-const run = async (site, options = {}, names = Object.keys(site), more = {}) =>
+const run = async (site, options = {}, names = Object.keys(site), more = {}, set = () => {}) =>
 {
     const context = await browser.newContext({ baseURL: 'https://site.test' }), out = options.out ?? path.join(dir, `run-${++runs}`);
 
     try
     {
+        set(context);
         await context.route('**/*', async (r) =>
         {
             const page = site[decodeURIComponent(new URL(r.request().url()).pathname.slice(1))] ?? { status: 404, body: 'Not here' };
@@ -345,6 +346,17 @@ const UNFINISHED = {
     'a worker\'s timer': [(side) => `<p>Loading</p><script>new Worker(URL.createObjectURL(new Blob(['setTimeout(() => postMessage(0), 3000)']))).onmessage = () => { ${write(side)}; }</script>`, {}, TWICE],
     'timers set out of turn': [(side) => `<p>Loading</p><script>setTimeout(() => { ${write(side)}; }, 8000); setTimeout(() => { document.querySelector('p').textContent = 'Wait'; }, 4000)</script>`, {}, null],
     'timers out of turn, and a slow picture': [(side) => `<p>Loading</p><img src="/slow" alt=""><script>setTimeout(() => { ${write(side)}; }, 8000); setTimeout(() => { document.querySelector('p').textContent = 'Wait'; }, 4000)</script>`, {}, null],
+    'busy all over': [() => '<p>Loading</p><script>document.documentElement.ariaBusy = "true"</script>', {}, 'it says it is still loading html'],
+    'gone at the first scroll': [(side) => `<h2>Only at first, in ${side}</h2><div style="height:3000px"></div><script>addEventListener('scroll', () => document.querySelector('h2')?.remove())</script>`, {}, 'gone by the picture: h2'],
+    'gone a while after the first scroll': [(side) => `<h2>Only at first, in ${side}</h2><div style="height:3000px"></div><script>addEventListener('scroll', () => setTimeout(() => document.querySelector('h2')?.remove(), 400))</script>`, {}, 'gone by the picture: h2'],
+    'a mask that grew, as gray as the page': [(side) => `<body style="background:#888"><i class="who" style="display:block;height:20px;width:${side === 'one' ? 50 : 150}px"></i>`, {}, 'masked in other places on either side'],
+    'masked elsewhere the second time': [() => { let times = 0; return () => `<b class="who" style="display:block;width:${times++ ? 90 : 60}px">Ann</b>`; }, {}, 'not the same twice in one run: where it was masked'],
+    'other words in view, on a page that was opened': [(side) => `<div style="height:1500px"></div><h2>Soon</h2><div style="height:1500px"></div>
+        <script>const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.textContent = e.isIntersecting ? 'Sale in ${side}' : 'Soon'; }).observe(h)</script>`, { open: async () => {} }, IN_VIEW],
+    'asked for in view, on a page that was opened': [() => `<div style="height:1500px"></div><img alt="" width="50" height="50"><script>const i = document.querySelector('img'); new IntersectionObserver(([e]) => { if (e.isIntersecting) i.src = '/slow'; }).observe(i)</script>`, { open: async () => {} }, /(still waiting for|asked for only as it was scrolled:) \/slow$/],
+    'asked for by a scroll, on a page that was opened': [() => '<div style="height:3000px"></div><script>onscroll = () => { fetch("/slow"); }</script>', { open: async () => {} }, 'asked for only as it was scrolled: /slow'],
+    'in view, where a timer made the page that long': [(side) => `<main></main><script>setTimeout(() => { document.querySelector('main').innerHTML = '<div style="height:1500px"></div><h2 style="opacity:0">Sale in ${side}</h2><div style="height:1500px"></div>'; const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.style.opacity = +e.isIntersecting; }).observe(h); }, 9000)</script>`, {}, IN_VIEW],
+    'in view to the side': [(side) => `<div style="width:1500px;height:9px"></div><h2 style="position:absolute;left:1000px">Sale in ${side}</h2><script>const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.style.opacity = +e.isIntersecting; }).observe(h)</script>`, {}, IN_VIEW],
     'stuck in a timer': [(side) => `<p>${side}</p><script>setTimeout(() => { for (;;) {} }, 58000)</script>`, {}, STUCK],
     'stuck as it loads': [(side) => `<p>${side}</p><script>for (;;) {}</script>`, {}, STUCK],
 };
@@ -383,6 +395,129 @@ test('before-after: a page that isn\'t finished is never the same, whatever else
         }
     }));
     assert.deepEqual(wrong, []);
+});
+
+/* Everything a run says of a view, each left out, emptied or made other, on one
+   side and on both. */
+const amiss = (view) =>
+{
+    const at = (v, [key, ...rest], to) => { const it = Array.isArray(v) ? [...v] : { ...v }; if (rest.length) it[key] = at(v[key], rest, to); else if (to === undefined) delete it[key]; else it[key] = to; return it; };
+    const other = (v) => Array.isArray(v) ? [...v, 'a doubt'] : typeof v === 'string' ? `${v}x` : typeof v === 'number' ? v + 1 : typeof v === 'boolean' ? !v : v ? {} : 'a doubt';
+    const keys = [...Object.keys(view).filter((key) => !['page', 'width', 'theme', 'textSize'].includes(key)).map((key) => [key]),
+        ...Object.keys(view.checks).map((name) => ['checks', name]), ['masks', 0, 'selector'], ['masks', 0, 'boxes'], ['masks', 0, 'boxes', 0, 'width'], ['masks', 0, 'boxes', 0, 'x']];
+    return keys.flatMap((key) =>
+    {
+        const was = key.reduce((v, k) => v[k], view), told = `${key.join('.')}`;
+        return [['without', undefined], ['no', null], ['another', other(was)]].filter(([, to]) => to !== was)
+            .flatMap(([how, to]) => [[1, 0], [0, 1], [1, 1]].map((sides) => [`${how} ${told} ${sides}`, sides.map((s) => s ? at(view, key, to) : view)]))
+            /* What was accepted is only for the page to tell; and a window or
+               an end that's another is another on both sides alike. */
+            .filter(([name]) => !/^another accepted|^another (height|path|cut|masks\.0\..*) 1,1$|masks\.0\.boxes\.0\..* 1,1$|masks\.0\.selector 1,1$/.test(name));
+    });
+};
+
+test('before-after: nothing is the same but by every check of either side', { skip: why }, async () =>
+{
+    const page = { a: `<b class="who">Ann</b>${words(3)}` }, mask = [{ selector: '.who', reason: 'who is on' }];
+    const [a, b] = await Promise.all([run(page, { mask }), run(page, { mask })]);
+    assert.deepEqual((await join(a, b)).same.map((v) => v.page), ['a']);
+
+    const said = await Promise.all([a, b].map(async (r) => JSON.parse(await fs.readFile(path.join(r.out, 'views.json'), 'utf8'))));
+    const cases = amiss(said[0].views[0]);
+    assert.ok(cases.length > 100);
+    const pictures = { empty: () => Buffer.alloc(0), half: (png) => png.subarray(0, png.length / 2), other: () => Buffer.from('GIF89a') };
+    const outs = await Promise.all(said.map(async (list, s) =>
+    {
+        const out = path.join(dir, `amiss-${s}`), png = await fs.readFile(path.join([a, b][s].out, list.views[0].file));
+        await fs.mkdir(path.join(out, 'pictures'), { recursive: true });
+        await fs.writeFile(path.join(out, list.views[0].file), png);
+        const views = [...cases.map(([name, sides]) => ({ ...sides[s], page: name })), { ...list.views[0], page: 'whole' }];
+        for (const [how, make] of Object.entries(pictures))
+            for (const sides of [[1, 0], [0, 1], [1, 1]])
+            {
+                const file = `pictures/${how}-${sides}.png`;
+                await fs.writeFile(path.join(out, file), sides[s] ? make(png) : png);
+                views.push({ ...list.views[0], page: `${how} picture ${sides}`, file });
+            }
+        await fs.writeFile(path.join(out, 'views.json'), JSON.stringify({ ...list, views }));
+        return { out };
+    }));
+    const result = await join(...outs);
+    assert.deepEqual(result.same.map((v) => v.page), ['whole']);
+    assert.equal(result.changed.length, 0);
+});
+
+/* `context' with the `n'th thing its pages answer lost on the way. */
+const losing = (n) =>
+{
+    let count = 0;
+    const lost = async (answer) =>
+    {
+        const it = await answer;
+        return it !== undefined && ++count === n ? undefined : it;
+    };
+    const wrap = (it) =>
+    {
+        for (const how of ['evaluate', 'evaluateAll', 'evaluateHandle', 'screenshot'])
+            if (it?.[how])
+            {
+                const does = it[how].bind(it);
+                it[how] = async (...all) => { const got = await lost(does(...all)); return how === 'evaluateHandle' ? wrap(got) : got; };
+            }
+        return it;
+    };
+    return { count: () => count, set: (context) =>
+    {
+        const open = context.newPage.bind(context);
+        context.newPage = async () =>
+        {
+            const page = wrap(await open()), find = page.locator.bind(page);
+            page.locator = (...all) => wrap(find(...all));
+            return page;
+        };
+    } };
+};
+
+test('before-after: nothing is the same with any answer of a page lost', { skip: why }, async () =>
+{
+    /* A level apart, which no eye sees, so the pictures are compared. */
+    const page = (color) => ({ a: `<b class="who" style="display:block;color:#eee">Ann</b><p style="color:${color}">Here</p><div style="height:1200px"></div>` });
+    const options = { mask: [{ selector: '.who', reason: 'who is on' }] }, all = losing(0);
+    const [a, b] = await Promise.all([run(page('#222'), options, undefined, {}, all.set), run(page('#232323'), options)]);
+    assert.deepEqual((await join(a, b)).same.length, 1);
+    assert.ok(all.count() > 20, `${all.count()}`);
+
+    const wrong = [], todo = Array.from({ length: all.count() }, (_, n) => n + 1).values();
+    await Promise.all(Array.from({ length: 8 }, async () =>
+    {
+        for (const n of todo)
+        {
+            const it = losing(n), r = await run(page('#222'), options, undefined, {}, it.set), twin = { out: `${r.out}-twin` };
+            await fs.cp(r.out, twin.out, { recursive: true });
+            for (const pair of [[r, b], [b, r], [r, twin]])
+                if ((await join(...pair)).same.length)
+                    wrong.push(`${n} of ${all.count()}: ${r.text}`);
+        }
+    }));
+    assert.deepEqual(wrong, []);
+
+    const joined = losing(0), by = (it) => ({ newContext: async () => { const context = await browser.newContext(); it.set(context); return context; } });
+    await beforeAfter(by(joined), a.out, b.out, { out: path.join(dir, 'answers') });
+    assert.ok(joined.count() >= 3);
+    for (let n = 1; n <= joined.count(); n++)
+        assert.equal((await beforeAfter(by(losing(n)), a.out, b.out, { out: path.join(dir, `answers-${n}`) })).same.length, 0, `answer ${n}`);
+});
+
+test('before-after: a page over the size limit is a doubt in a finished report', { skip: why }, async () =>
+{
+    const tall = `<div style="height:15000px;background:linear-gradient(red, blue)"></div>${words(200)}`, wide = '<div style="width:20000px;height:50px;background:linear-gradient(90deg, red, blue)"></div>';
+    const site = { grew: [words(20), tall], shrank: [tall, words(20)], tall: [tall, tall], wide: [wide, wide], widened: [words(3), wide], fine: [words(3), words(3)] };
+    const [a, b] = await Promise.all([0, 1].map((side) => run(Object.fromEntries(Object.entries(site).map(([name, pages]) => [name, pages[side]])))));
+    const result = await join(a, b), names = (list) => list.map((v) => v.page).sort();
+    assert.deepEqual(names(result.same), ['fine'], result.text);
+    assert.deepEqual(names([...result.doubted, ...result.missing]), ['grew', 'shrank', 'tall', 'wide', 'widened'], result.text);
+    assert.ok(names(result.changed).includes('grew') && names(result.changed).includes('shrank'), result.text);
+    assert.ok(await fs.stat(result.index));
 });
 
 test('before-after: a doubt the caller takes is listed with why, and nothing waits for it', { skip: why }, async () =>
@@ -466,14 +601,17 @@ test('before-after: a page that couldn\'t be drawn is said at the top', { skip: 
 
 test('before-after: what\'s masked is on the card, and an idle mask is said', { skip: why }, async () =>
 {
-    const mask = [{ selector: '.who', reason: 'who is <on>' }, { selector: '.old', reason: 'long gone' }];
-    const result = await both({ a: `<b class="who">Ann</b>${words(2)}` }, { a: `<b class="who">Ann</b>${words(3)}` }, { mask });
+    const mask = [{ selector: '.who', reason: 'who is <on>' }, { selector: '.busy', reason: 'only on a page in doubt' }, { selector: '.old', reason: 'long gone' }];
+    const busy = '<b class="busy">Ann</b><p aria-busy="true">Wait</p>';
+    const result = await both({ a: `<b class="who">Ann</b>${words(2)}`, busy }, { a: `<b class="who">Ann</b>${words(3)}`, busy }, { mask });
 
-    assert.deepEqual(result.doubted, []);
+    assert.deepEqual(result.doubted.map((v) => v.page), ['busy']);
     await opened(result, {}, async (page) =>
     {
         assert.match(await page.locator('section.page').innerText(), /Masked: \.who \(1\), who is <on>\./);
-        assert.match(await page.locator('main > details').last().innerText(), /\.old: long gone \(nothing anywhere matches it\)/);
+        const left = await page.locator('main > details').last().innerText();
+        assert.match(left, /\.old: long gone \(nothing anywhere matches it\)/);
+        assert.match(left, /\.busy: only on a page in doubt \(up to 1 in a view, in 1 view\)/);
     });
 });
 
@@ -583,6 +721,18 @@ test('before-after: flips by a tap, a swipe and the keyboard, in the same place'
     {
         const [a, b] = await page.locator('.win').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON()));
         assert.ok(b.left >= a.right && a.top === b.top, 'side by side');
+        await page.getByRole('radio', { name: 'Slider' }).check();
+        const box = await page.locator('.stage').boundingBox(), at = () => page.locator('.side.after').evaluate((e) => e.style.clipPath);
+        const to = (part) => page.mouse.move(box.x + part * box.width, box.y + 50), first = await at();
+        await to(0.3);
+        await page.mouse.down();
+        await to(0.6);
+        const left = await at();
+        assert.notEqual(left, first);
+        await page.mouse.up();
+        await to(0.9);
+        assert.equal(await at(), left, 'let go of');
+        await page.getByRole('radio', { name: 'Side by side' }).check();
         /* Made narrow, there's no room for that. */
         await page.setViewportSize({ width: 390, height: 844 });
         await page.locator('.side.before[hidden]').waitFor({ state: 'attached' });
@@ -628,8 +778,13 @@ test('before-after: refuses what can\'t work, and keeps no half of a run', { ski
     await assert.rejects(run({ a: words(1) }, { widths: [] }), /shoot: widths is empty/);
 
     const a = await run({ a: words(1) }), b = await run({ a: words(1) });
-    await assert.rejects(join(a, b, { out: a.out }), /one of the runs/);
-    assert.ok(await fs.stat(path.join(a.out, a.views[0].file)));
+    /* Nothing that was there is touched, whosever it is. */
+    const full = path.join(dir, 'full'), kept = path.join(full, 'pictures', 'run'), all = async () => (await fs.readdir(full, { recursive: true })).sort();
+    await fs.cp(a.out, kept, { recursive: true });
+    const there = await all();
+    for (const act of [() => join({ out: kept }, b, { out: full }), () => join(b, { out: kept }, { out: full }), () => join(a, b, { out: kept }), () => run({ a: words(1) }, { out: full })])
+        await assert.rejects(act(), /has something in it/);
+    assert.deepEqual(await all(), there);
 
     await assert.rejects(join(a, a), /is both runs/);
     for (const [what, options] of [['accept', { accept: [{ doubt: 'a', reason: 'b' }] }], ['time', { time: '2026-01-02T12:00:00Z' }], ['height', { height: 800 }]])
@@ -645,8 +800,21 @@ test('before-after: refuses what can\'t work, and keeps no half of a run', { ski
             await assert.rejects(join(...pair), /the runs differ in browser: /);
     }
 
+    const [odder, oddest] = ['odder', 'oddest'].map((name) => path.join(dir, name));
+    for (const what of ['height', 'browser', 'time'])
+    {
+        const { [what]: _, ...settings } = said.settings;
+        for (const out of [odder, oddest])
+        {
+            await fs.mkdir(out, { recursive: true });
+            await fs.writeFile(path.join(out, 'views.json'), JSON.stringify({ ...said, settings }));
+        }
+        await assert.rejects(join({ out: odder }, { out: oddest }), new RegExp(`neither run says its ${what}`));
+    }
+
     /* As a run that's killed would leave it. */
     let half;
-    await run({ a: words(1) }, { out: a.out }, ['a'], { a: { open: async () => { half = await join(a, b).catch((e) => e.message); } } });
+    const out = path.join(dir, 'half');
+    await run({ a: words(1) }, { out }, ['a'], { a: { open: async () => { half = await join({ out }, b).catch((e) => e.message); } } });
     assert.match(half, /ENOENT.*views\.json/);
 });

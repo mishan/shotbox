@@ -33,7 +33,7 @@ export interface ShootPage extends Omit<SweepPage, 'ignore'>
 
 export interface ShootOptions
 {
-    /** A folder for the run; `pictures` and `views.json` in it are replaced. */
+    /** A folder for the run; a new one, or an empty one. */
     out: string;
     /** [390, 1280] */
     widths?: readonly number[];
@@ -64,6 +64,8 @@ export interface ShotView extends SweepView
         asked for or failed, a box that scrolls, still moving, cut short,
         another picture the second time. */
     doubts: string[];
+    /** The same by what was looked at: a check that isn't here wasn't made. */
+    checks: Record<string, string[]>;
     /** Those of `accept` that were of use here. */
     accepted: string[];
     /** Where the page ended. */

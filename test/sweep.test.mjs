@@ -311,6 +311,25 @@ test('sweep: what comes in moving has stopped first', { skip: why }, async () =>
     assert.deepEqual([faults, notes], [[], []]);
 });
 
+test('sweep: a page that failed does nothing to the next, and one that never comes is given up', { skip: why }, async () =>
+{
+    /* Its steps go on after it has failed. */
+    const late = async (page) =>
+    {
+        setTimeout(() => page.evaluate((cut) => { document.body.innerHTML = cut; }, CUT).catch(() => {}), 1200);
+        throw new Error('no menu');
+    };
+    const { faults } = await over({ a: '<p>Fine</p>', b: `<p>Fine</p><script>onload = () => { document.body.animate([{ opacity: 1 }, { opacity: 1 }], 2500); };</script>` }, { widths: [400] }, { a: { open: late } });
+    assert.deepEqual(brief(faults), ['page a 400 px']);
+
+    const never = await browser.newContext({ baseURL: 'http://site.test' });
+    never.setDefaultNavigationTimeout(0);
+    await never.route('**/*', () => {});
+    const { faults: [slow] } = await sweep(never, [{ name: 'a', url: '/' }], { widths: [400] });
+    await never.close();
+    assert.match(slow.detail, /30000ms/);
+});
+
 test('sweep: a page seen by somebody else', { skip: why }, async () =>
 {
     const guest = await browser.newContext();

@@ -20,6 +20,8 @@ export interface Place
 
 export interface ComparedView extends SweepView
 {
+    /** `doubted` has no pixel changed, but can't be called the same. */
+    kind: 'missing' | 'changed' | 'doubted' | 'same';
     /** Why there's no picture: before, after. */
     failed: [string | null, string | null];
     /** In `out`. */
@@ -39,7 +41,7 @@ export interface ComparedView extends SweepView
 
 export interface BeforeAfterOptions
 {
-    /** A folder for the page; `index.html` and `pictures` in it are replaced. */
+    /** A folder for the page; a new one, or an empty one. */
     out: string;
     title?: string;
     /** What the two are, before and after: a branch, a commit. */
