@@ -7,8 +7,9 @@
 /*
  * layout.mjs -- where a flow's boxes, arrows and labels go, in each of its
  * four drawings. dagre ranks the boxes, orders them and keeps room for lines
- * and labels; the grid inside a group, which way round the ranking goes and
- * the lines themselves are ours.
+ * and labels; the grid inside a group, which arrows are drawn as lines and
+ * the lines themselves are ours. The rest are stubs, which name where they go
+ * from inside the box they leave.
  */
 
 import dagre from '@dagrejs/dagre';
@@ -18,6 +19,10 @@ export const LINE = 1.3;
 /* A diagram's label is cut past this many characters, and a line says no more
    than this many. */
 const LABEL_CHARS = 40, LABELS = 3;
+/* With more arrows than this into one box, their lines can't be told apart. */
+const BUSY = 6;
+/* Between a stub and its box's edges. */
+const PAD = 8;
 /* Around the whole, and how far past a row of boxes a line stays straight. */
 const MARGIN = 16, CLEAR = 10;
 /* An arrow ends at least so far from its box's corner. */
@@ -151,17 +156,29 @@ const graph = (flow, spec) =>
             ? [{ id: g.id, kind: 'group', title: g.title, tone: g.tone, screens: spec.open ? within.map(screen) : [] }] : [];
         return [...own, ...g.screens.filter((s) => broken.has(s.id)).map(screen)];
     });
-    return { boxes, plain, arrows: [...arrows.values()].map(({ says, ...a }) =>
+    return { boxes, plain, titles, arrows: [...arrows.values()].map(({ says, ...a }) =>
         ({ ...a, says: says.size > LABELS ? [...[...says].slice(0, LABELS - 1), `+ ${says.size - LABELS + 1} more`] : [...says] })) };
+};
+
+/* The box's stubs, one under another at its foot. */
+const foot = async (box, stubs, spec, wrap) =>
+{
+    box.stubs = [];
+    for (const { text, ...arrow } of stubs)
+    {
+        const set = await wrap(text, spec.label, box.w - 4 * PAD);
+        box.stubs.push({ ...arrow, text: set, x: PAD, y: box.h, w: box.w - 2 * PAD, h: set.h + PAD / 2 });
+        box.h += set.h + PAD;
+    }
+    return box;
 };
 
 /* A screen's card, with its parts measured from its own corner. */
 const card = async (s, spec, wrap, image, plain) =>
 {
-    const pad = 8;
-    const title = await wrap(s.title, spec.title, spec.card - 2 * pad, 700);
-    const box = { id: s.id, kind: 'screen', tone: s.tone, unreached: s.unreached !== undefined, w: spec.card, h: title.h + 2 * pad,
-        title: { ...title, x: pad, y: pad }, picture: null, note: null };
+    const title = await wrap(s.title, spec.title, spec.card - 2 * PAD, 700);
+    const box = { id: s.id, kind: 'screen', tone: s.tone, unreached: s.unreached !== undefined, w: spec.card, h: title.h + 2 * PAD,
+        title: { ...title, x: PAD, y: PAD }, picture: null, note: null };
     if (!spec.shots)
         return box;
     const shot = image(s.id, spec.shots);
@@ -173,16 +190,16 @@ const card = async (s, spec, wrap, image, plain) =>
     }
     else
     {
-        const note = await wrap(plain(s.noShot ?? 'No picture'), spec.title, spec.card - 2 * pad);
-        box.note = { ...note, x: pad, y: box.h };
-        box.h += Math.max(note.h + pad, spec.card / spec.ratio);
+        const note = await wrap(plain(s.noShot ?? 'No picture'), spec.title, spec.card - 2 * PAD);
+        box.note = { ...note, x: PAD, y: box.h };
+        box.h += Math.max(note.h + PAD, spec.card / spec.ratio);
     }
     return box;
 };
 
 /* A group: its title, and under it its screens in a grid of equal cells, with
    as many columns as bring it nearest to a square. */
-const cluster = async (g, spec, wrap, image, plain) =>
+const cluster = async (g, spec, wrap, image, plain, stubbed) =>
 {
     const cards = await Promise.all(g.screens.map((s) => card(s, spec, wrap, image, plain)));
     const n = cards.length, tall = Math.max(0, ...cards.map((c) => c.h));
@@ -192,7 +209,7 @@ const cluster = async (g, spec, wrap, image, plain) =>
     const cols = cards.map((_, i) => i + 1).reduce((best, c) => off(c) < off(best) ? c : best, 1);
 
     const title = await wrap(g.title, spec.head, n ? across(cols) : spec.wrap, 700);
-    const inner = Math.max(title.w, n ? across(cols) : 0);
+    const inner = Math.max(title.w, n ? across(cols) : 0, stubbed ? spec.wrap : 0);
     const w = inner + 2 * spec.pad, top = spec.pad + title.h + (n ? spec.gap : 0);
     cards.forEach((c, i) =>
     {
@@ -230,46 +247,43 @@ const xAt = (points, y) =>
     return points.reduce((best, p) => Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best).x;
 };
 
-/* From one box to another, by way of the label: straight up or down through
-   every row of boxes, where dagre has kept room for it, and slanted only
-   between rows. Joining dagre's own points would cut corners off boxes. */
+/* From a box down to another, by way of the label: straight down through every
+   row of boxes, where dagre has kept room for it, and slanted only between
+   rows. Joining dagre's own points would cut corners off boxes. */
 const route = (from, to, points, label, bands) =>
 {
     const bandOf = (box) => bands.findIndex((b) => box.y >= b.top && box.y < b.bottom);
-    const a = bandOf(from), b = bandOf(to), dir = b > a ? 1 : -1;
-    const end = (box, p, side) => [clamp(p.x, box.x + INSET, box.x + box.w - INSET), side > 0 ? box.y + box.h : box.y];
-    const out = (band, side) => side > 0 ? bands[band].bottom + CLEAR : bands[band].top - CLEAR;
-    const first = end(from, points[0], dir), last = end(to, points.at(-1), -dir);
+    const end = (box, p, y) => [clamp(p.x, box.x + INSET, box.x + box.w - INSET), y];
+    const first = end(from, points[0], from.y + from.h), last = end(to, points.at(-1), to.y);
     const x = label.x + label.w / 2, y = label.y + label.h / 2;
+    const a = bandOf(from), b = bandOf(to);
 
-    const way = [first, [first[0], out(a, dir)]];
-    for (let n = a + dir; ; n += dir)
+    const way = [first, [first[0], bands[a].bottom + CLEAR]];
+    for (let n = a + 1; n <= b; n++)
     {
-        const upper = bands[Math.min(n, n - dir)], lower = bands[Math.max(n, n - dir)];
-        if (y > upper.bottom && y < lower.top)
-            way.push([x, clamp(y, upper.bottom + CLEAR, lower.top - CLEAR)]);
+        const above = bands[n - 1].bottom, below = bands[n].top;
+        if (y > above && y < below)
+            way.push([x, clamp(y, above + CLEAR, below - CLEAR)]);
         if (n === b)
             break;
         const down = xAt(points, (bands[n].top + bands[n].bottom) / 2);
-        way.push([down, out(n, -dir)], [down, out(n, dir)]);
+        way.push([down, below - CLEAR], [down, bands[n].bottom + CLEAR]);
     }
-    way.push([last[0], out(b, -dir)], last);
+    way.push([last[0], bands[b].top - CLEAR], last);
     return way;
 };
 
 /* How far down each box comes: by the fewest arrows from where people come in,
-   which dagre has no way to be told. An arrow that goes back up is handed to it
-   turned round, so that it starts at the top. */
-const heights = (flow, boxes, arrows) =>
+   which dagre has no way to be told. */
+const heights = (starts, boxes, arrows) =>
 {
-    const boxOf = new Map(flow.groups.flatMap((g) => g.screens.map((s) => [s.id, flow.overview?.includes(s.id) ? s.id : g.id])));
-    const depth = new Map(flow.start.map((a) => [boxOf.get(a.to) ?? a.to, 0]));
+    const depth = new Map(starts.map((id) => [id, 0]));
     for (const [from, down] of depth)
         for (const a of arrows)
             if (a.from === from && !depth.has(a.to))
                 depth.set(a.to, down + 1);
     /* Ties, and what nothing leads to, go in the file's order: no two boxes
-       are level, so nothing handed over goes round in a circle. */
+       are level, so every arrow goes up or down. */
     const order = boxes.map((b, n) => [b.id, depth.get(b.id) ?? boxes.length, n]).sort((a, b) => a[1] - b[1] || a[2] - b[2]);
     return new Map(order.map(([id], n) => [id, n]));
 };
@@ -278,9 +292,24 @@ const round = (v) => Math.round(v * 100) / 100;
 
 const place = async (flow, kind, wrap, image) =>
 {
-    const spec = KINDS[kind], { boxes: wanted, arrows, plain } = graph(flow, spec);
-    const boxes = await Promise.all(wanted.map((b) => b.kind === 'group'
-        ? cluster(b, spec, wrap, image, plain) : card(b, spec, wrap, image, plain)));
+    const spec = KINDS[kind], { boxes: wanted, arrows: all, plain, titles } = graph(flow, spec);
+    const boxOf = new Map(flow.groups.flatMap((g) => g.screens.map((s) => [s.id, flow.overview?.includes(s.id) ? s.id : g.id])));
+    const starts = flow.start.map((a) => boxOf.get(a.to) ?? a.to);
+    const height = heights(starts, wanted, all);
+    const into = new Map();
+    for (const a of all)
+        into.set(a.to, (into.get(a.to) ?? 0) + 1);
+    const stubbed = (a) => height.get(a.to) < height.get(a.from) || into.get(a.to) > BUSY;
+    const arrows = all.filter((a) => !stubbed(a));
+
+    const boxes = await Promise.all(wanted.map(async (b) =>
+    {
+        const stubs = all.filter((a) => a.from === b.id && stubbed(a))
+            .map((a) => ({ ...a, text: `to ${titles.get(a.to)}: ${a.says.join('; ')}` }));
+        const box = b.kind === 'group'
+            ? await cluster(b, spec, wrap, image, plain, stubs.length) : await card(b, spec, wrap, image, plain);
+        return foot(box, stubs, spec, wrap);
+    }));
     const labels = await Promise.all(arrows.map(async ({ says }) =>
     {
         const each = await Promise.all(says.map((s) => wrap(s, spec.label, spec.wrap)));
@@ -293,9 +322,18 @@ const place = async (flow, kind, wrap, image) =>
     g.setDefaultEdgeLabel(() => ({}));
     for (const b of boxes)
         g.setNode(`:${b.id}`, { width: b.w, height: b.h });
-    const height = heights(flow, boxes, arrows);
-    const ends = arrows.map((a) => height.get(a.from) < height.get(a.to) ? [`:${a.from}`, `:${a.to}`] : [`:${a.to}`, `:${a.from}`]);
-    ends.forEach(([v, w], n) => g.setEdge(v, w, { width: labels[n].w + 8, height: labels[n].h + 4, labelpos: 'c' }, `${n}`));
+    arrows.forEach((a, n) => g.setEdge(`:${a.from}`, `:${a.to}`,
+        { width: labels[n].w + 8, height: labels[n].h + 4, labelpos: 'c' }, `${n}`));
+    /* A box no line comes into would float to the top: it's held under the
+       highest box with an arrow to it, or under the start, by an edge that
+       isn't drawn. */
+    for (const { id } of boxes)
+        if (!starts.includes(id) && !arrows.some((a) => a.to === id))
+        {
+            const above = all.filter((a) => a.to === id && height.get(a.from) < height.get(id))
+                .map((a) => a.from).sort((a, b) => height.get(a) - height.get(b));
+            g.setEdge(`:${above[0] ?? starts[0]}`, `:${id}`, {}, 'held');
+        }
     dagre.layout(g);
 
     for (const b of boxes)
@@ -307,11 +345,10 @@ const place = async (flow, kind, wrap, image) =>
     const byId = new Map(boxes.map((b) => [b.id, b])), bands = bandsOf(boxes), taken = [...boxes];
     const drawn = arrows.map((a, n) =>
     {
-        const edge = g.edge(...ends[n], `${n}`), w = labels[n].w + 8, h = labels[n].h + 4;
+        const edge = g.edge(`:${a.from}`, `:${a.to}`, `${n}`), w = labels[n].w + 8, h = labels[n].h + 4;
         const label = { ...labels[n], x: edge.x - w / 2, y: edge.y - h / 2, w, h };
         taken.push(label);
-        const points = ends[n][0] === `:${a.from}` ? edge.points : [...edge.points].reverse();
-        return { ...a, points: route(byId.get(a.from), byId.get(a.to), points, label, bands), label };
+        return { ...a, points: route(byId.get(a.from), byId.get(a.to), edge.points, label, bands), label };
     });
 
     /* Moved so that everything has a positive place. */
@@ -323,11 +360,12 @@ const place = async (flow, kind, wrap, image) =>
         kind,
         width: Math.ceil(Math.max(...xs) - left + MARGIN),
         height: Math.ceil(Math.max(...ys) - top + MARGIN),
-        boxes: boxes.flatMap(({ cards = [], ...b }) =>
+        boxes: boxes.flatMap(({ cards = [], stubs, ...b }) =>
         {
             const at = moved(b);
             return [at, ...cards.map((c) => ({ ...c, x: round(at.x + c.x), y: round(at.y + c.y) }))];
         }),
+        stubs: boxes.flatMap((b) => b.stubs.map((s) => moved({ ...s, x: b.x + s.x, y: b.y + s.y }))),
         arrows: drawn.map((a) => ({ ...a, points: a.points.map(([x, y]) => [round(x - left), round(y - top)]), label: moved(a.label) })),
     };
 };

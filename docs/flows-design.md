@@ -267,6 +267,11 @@ are one line, which says each of their labels (past three, two and "+ N
 more"). Arrows inside one box aren't drawn. Boxes link to their group's
 section or screen's card.
 
+Not every one is a line. An arrow that goes back up, or into a box with
+more than six arrows in, is a **stub**: a tag at the foot of the box it
+leaves, "to <target>: <labels>", which links to the target. Lines then only
+go down, and can be followed. The canvas views have the same stubs.
+
 A card: the `phone` thumbnail from `thumbs/` (`loading="lazy"`; tap for
 the full picture), title, `about`, "Shown on phones only" when `widths`
 excludes the wide width, its ways out as "say -> target" links, **"Comes
@@ -355,13 +360,14 @@ order. It was tried on this model on a flow of that size.
 What it doesn't do, and `layout.mjs` does:
 - *Put the start at the top.* It can't be told where people come in, and
   with many arrows back the start can end up in the middle or at the
-  bottom. Boxes are ordered by their fewest arrows from `start`, and an
-  arrow that goes back up is handed to dagre turned round.
+  bottom. Boxes are ordered by their fewest arrows from `start`, which also
+  says which arrows go back up. A box left with no line into it is held
+  under what leads to it by an edge that isn't drawn.
 - *Route lines.* Its points, joined, cut the corners of boxes. A line runs
   straight through each row of boxes at dagre's x for it, goes through its
   label, and slants only between rows.
 - *Keep lines apart.* Nothing does: many arrows into one box run close
-  together and cross. Merging is what keeps their number down.
+  together and cross. Merging and stubs are what keep their number down.
 
 Considered:
 - **elkjs** (EPL-2.0 OR GPL-3.0-or-later, per its package.json): better
@@ -561,8 +567,10 @@ no finding.
   groups, 150 arrows, plus the fixtures; under a minute): no two boxes overlap;
   every cluster holds its screens; every arrow starts on its source's
   border, ends on its target's, goes through no box and comes to its label;
-  no label is over a box or another label; everything lies inside the SVG;
-  no arrow of the flow is left out.
+  no label is over a box or another label; every line goes down, and no box
+  has more than six in; stubs stay inside their box, over nothing; everything
+  lies inside the SVG; lines and stubs together are the flow's arrows, each
+  once.
 - *Text fits*: pages rendered with the default font and a forced wide one
   (DejaVu Sans); every label's box lies inside its node. Seen failing by
   removing the `textLength` guard and forcing the wide font.

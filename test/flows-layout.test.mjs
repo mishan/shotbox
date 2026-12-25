@@ -99,10 +99,11 @@ test('what each drawing has: groups, the screens that stand alone, pictures wher
     assert.deepEqual([card('search').picture, card('receipt').in], [null, 'holding']);
     assert.ok(all.expanded.boxes.every((b) => !b.picture));
     /* A label is its `short', or what is said, cut; links read as titles. */
-    const labels = all.overview.arrows.map((a) => a.label.lines.map((l) => l.text).join(' '));
+    const labels = [...all.overview.arrows.map((a) => a.label), ...all.overview.stubs.map((s) => s.text)]
+        .map((t) => t.lines.map((l) => l.text).join(' '));
     /* Its arrow to itself, within one box, isn't drawn. */
     assert.ok(!labels.includes('Closed') && labels.includes('Ask how holds work'), labels.join('|'));
-    assert.ok(labels.includes('The librarian turns it down (inferred)'), labels.join('|'));
+    assert.ok(labels.some((l) => l.endsWith('The librarian turns it down (inferred)')), labels.join('|'));
 });
 
 test('where people come in is at the top, though every other screen goes back to it', async () =>
@@ -123,6 +124,23 @@ test('a phone\'s picture on a wide card is as wide as a phone\'s card, in the mi
     const all = await sound(flow, { measure, image: () => ({ href: 'a.webp', ratio: 0.5 }) });
     const { w, picture } = all['canvas-wide'].boxes.find((b) => b.id === 'a');
     assert.deepEqual([picture.w, picture.h, picture.x], [220, 440, (w - 220) / 2]);
+});
+
+test('an arrow back up, or into a box with more than six in, is a stub at its source that names the target', async () =>
+{
+    const screen = (id, ...to) => ({ id, title: id.toUpperCase(), go: to.map((t) => ({ to: t, say: `On to ${t}` })) });
+    const many = [1, 2, 3, 4, 5, 6, 7].map((n) => `m${n}`);
+    const flow = { title: 'T', start: [{ to: 'a', say: 'x' }], overview: ['a', 'b', 'hub', ...many], groups: [{ id: 'g', title: 'G',
+        screens: [screen('a', 'b', ...many), screen('b', 'a'), ...many.map((m) => screen(m, 'hub')), screen('hub')] }] };
+    const { overview } = await sound(flow, { measure });
+    const pairs = (list) => list.map((a) => `${a.from} ${a.to}`).sort();
+    assert.deepEqual(pairs(overview.stubs), ['b a', ...many.map((m) => `${m} hub`)]);
+    assert.deepEqual(pairs(overview.arrows), ['a b', ...many.map((m) => `a ${m}`)]);
+    assert.equal(overview.stubs.find((s) => s.from === 'b').text.lines.map((l) => l.text).join(' '), 'to A: On to a');
+    /* With no line into it, the hub is still under what leads to it. */
+    const y = (id) => overview.boxes.find((b) => b.id === id).y;
+    assert.ok(y('hub') > y('m1') && y('m1') > y('a'));
+    assert.match(svg(overview), /<a href="#a" data-to="a" class="stub user">/);
 });
 
 test('one line from a box to another says each of theirs, a long one cut and a short one instead', async () =>

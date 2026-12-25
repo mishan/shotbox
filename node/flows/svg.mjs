@@ -22,7 +22,10 @@ export const STYLE = `.flow { font-family: ${FONT}; fill: var(--fg, #17171c) }
 .flow path.other { stroke-dasharray: 8 6 }
 .flow path.inferred { stroke-dasharray: 2 4 }
 .flow .labels rect { fill: var(--bg, #fff); stroke: none }
-.flow .labels .system { font-style: italic }
+.flow .labels .system, .flow .stub.system { font-style: italic }
+.flow .stub rect { fill: var(--bg, #fff); stroke: var(--mut, #5b5b66); stroke-width: 1 }
+.flow .stub.other rect { stroke-dasharray: 8 6 }
+.flow .stub.inferred rect { stroke-dasharray: 2 4 }
 `;
 
 const ENTITY = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -46,7 +49,10 @@ const box = (b) =>
         + `${title}${picture}${note}</a>`;
 };
 
-export const svg = ({ kind, width, height, boxes, arrows }) =>
+const stub = (s) => `<a href="#${s.to}" data-to="${s.to}" class="stub ${s.by}${s.inferred ? ' inferred' : ''}">`
+    + `<rect x="${s.x}" y="${s.y}" width="${num(s.w)}" height="${num(s.h)}" rx="4"/>${lines(s.text, s.x, s.y, s.w)}</a>`;
+
+export const svg = ({ kind, width, height, boxes, arrows, stubs }) =>
 {
     const head = `head-${kind}`;
     const paths = arrows.map((a) => `<path class="${a.by}${a.inferred ? ' inferred' : ''}" d="M${a.points.map((p) => p.join(' ')).join('L')}"`
@@ -59,5 +65,5 @@ export const svg = ({ kind, width, height, boxes, arrows }) =>
         + `<path d="M0 0L8 4L0 8z"/></marker></defs>`
         /* Cards over lines, and labels over both. */
         + `${boxes.filter((b) => b.kind === 'group').map(box).join('')}${paths.join('')}`
-        + `${boxes.filter((b) => b.kind === 'screen').map(box).join('')}<g class="labels">${labels.join('')}</g></svg>`;
+        + `${boxes.filter((b) => b.kind === 'screen').map(box).join('')}${stubs.map(stub).join('')}<g class="labels">${labels.join('')}</g></svg>`;
 };

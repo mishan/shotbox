@@ -10,8 +10,8 @@
 
 /* Touching isn't over. */
 const SLACK = 0.5;
-/* How far a label may be from its line. */
-const NEAR = 24;
+/* How far a label may be from its line, and how many lines a box takes. */
+const NEAR = 24, BUSY = 6;
 
 const over = (a, b) => a.x + SLACK < b.x + b.w && b.x + SLACK < a.x + a.w && a.y + SLACK < b.y + b.h && b.y + SLACK < a.y + a.h;
 const inside = (a, b) => a.x >= b.x - SLACK && a.y >= b.y - SLACK && a.x + a.w <= b.x + b.w + SLACK && a.y + a.h <= b.y + b.h + SLACK;
@@ -36,7 +36,7 @@ const through = ([x1, y1], [x2, y2], box) =>
 
 const onBorder = ([x, y], b) => x >= b.x - SLACK && x <= b.x + b.w + SLACK && (Math.abs(y - b.y) <= SLACK || Math.abs(y - b.y - b.h) <= SLACK);
 
-export const problems = ({ width, height, boxes, arrows }) =>
+export const problems = ({ width, height, boxes, arrows, stubs }) =>
 {
     const found = [], page = { x: 0, y: 0, w: width, h: height };
     const byId = new Map(boxes.map((b) => [b.id, b]));
@@ -59,8 +59,29 @@ export const problems = ({ width, height, boxes, arrows }) =>
         if (a.picture && !inside({ ...a.picture, x: a.x + a.picture.x, y: a.y + a.picture.y }, a))
             found.push(`${a.id}: its picture spills`);
     }
+    for (const [n, s] of stubs.entries())
+    {
+        const stub = `the stub ${s.from} -> ${s.to}`, own = byId.get(s.from);
+        if (!inside(s, own))
+            found.push(`${stub} sticks out`);
+        for (const other of stubs.slice(n + 1))
+            if (over(s, other))
+                found.push(`${stub} is over another`);
+        const parts = [own.title, own.note, own.picture].filter(Boolean)
+            .map((p) => ({ x: own.x + p.x, y: own.y + p.y, w: p.w, h: p.h }));
+        if ([...parts, ...boxes.filter((b) => b.in === s.from)].some((p) => over(s, p)))
+            found.push(`${stub} covers what's in its box`);
+        for (const [i, line] of s.text.lines.entries())
+            if (!inside({ x: s.x, y: s.y + i * s.text.size * 1.3, w: line.width, h: s.text.size * 1.3 }, s))
+                found.push(`${stub}: "${line.text}" spills`);
+    }
+    for (const id of byId.keys())
+        if (arrows.filter((a) => a.to === id).length > BUSY)
+            found.push(`too many lines into ${id}`);
     for (const [n, a] of arrows.entries())
     {
+        if (a.points.at(-1)[1] <= a.points[0][1])
+            found.push(`${name(a)} goes back up`);
         if (!onBorder(a.points[0], byId.get(a.from)))
             found.push(`${name(a)} doesn't start on its box`);
         if (!onBorder(a.points.at(-1), byId.get(a.to)))
@@ -88,14 +109,17 @@ export const problems = ({ width, height, boxes, arrows }) =>
     return found;
 };
 
-/* The arrows of the flow a drawing should have and hasn't. */
-export const lost = (flow, { arrows }) =>
+/* What the drawing's lines and stubs miss of the flow's arrows, or have twice
+   or besides them. */
+export const lost = (flow, { arrows, stubs }) =>
 {
     const alone = new Set(flow.overview);
     const boxOf = new Map(flow.groups.flatMap((g) => g.screens.map((s) => [s.id, alone.has(s.id) ? s.id : g.id])));
-    return flow.groups.flatMap((g) => g.screens.flatMap((s) => [...s.go ?? [], ...g.go ?? []]
+    const key = (from, to, by, inferred) => `${from} -> ${to}, ${by}${inferred ? ', inferred' : ''}`;
+    const wanted = new Set(flow.groups.flatMap((g) => g.screens.flatMap((s) => [...s.go ?? [], ...g.go ?? []]
         .filter((a) => a.diagram !== false && boxOf.get(s.id) !== (boxOf.get(a.to) ?? a.to))
-        .filter((a) => !arrows.some((d) => d.from === boxOf.get(s.id) && d.to === (boxOf.get(a.to) ?? a.to)
-            && d.by === (a.by ?? 'user') && d.inferred === (a.inferred === true)))
-        .map((a) => `${s.id} -> ${a.to}`)));
+        .map((a) => key(boxOf.get(s.id), boxOf.get(a.to) ?? a.to, a.by ?? 'user', a.inferred === true)))));
+    const drawn = [...arrows, ...stubs].map((a) => key(a.from, a.to, a.by, a.inferred));
+    return [...[...wanted].filter((k) => !drawn.includes(k)).map((k) => `no ${k}`),
+        ...drawn.filter((k, n) => !wanted.has(k) || drawn.indexOf(k) !== n).map((k) => `extra ${k}`)];
 };
