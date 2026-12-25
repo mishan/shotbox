@@ -18,6 +18,14 @@ export const eyes = () =>
     const drawn = (e) => e.matches('img, svg, canvas, video');
     const texts = (e) => [...e.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
     const leaf = (e) => drawn(e) || texts(e).length > 0;
+    /* Only takes up room, as what's left at the end for a bar to cover. */
+    const room = (e) =>
+    {
+        const s = getComputedStyle(e);
+        return e.matches('div, p, span, section, footer') && s.backgroundImage === 'none' && /^rgba\(.*, 0\)$/.test(s.backgroundColor)
+            && s.boxShadow === 'none' && ['Top', 'Right', 'Bottom', 'Left'].every((side) => s[`border${side}Width`] === '0px')
+            && ['::before', '::after'].every((part) => ['none', 'normal'].includes(getComputedStyle(e, part).content));
+    };
     const place = (r) => ({ x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height });
     const spotsOf = (e) => (drawn(e) ? [e.getBoundingClientRect()] : texts(e).flatMap((n) =>
     {
@@ -165,7 +173,7 @@ export const eyes = () =>
                     }
                 return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
             };
-            const under = stays.size ? all.filter((e) => !stays.has(e) && (leaf(e) || !e.childElementCount) && inWindow(e.getBoundingClientRect()) && shows(e))
+            const under = stays.size ? all.filter((e) => !stays.has(e) && (leaf(e) || !e.childElementCount && !room(e)) && inWindow(e.getBoundingClientRect()) && shows(e))
                 .flatMap((e) => leaf(e) ? spotsOf(e) : place(e.getBoundingClientRect())) : [];
             for (const e of stays)
             {

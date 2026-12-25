@@ -142,6 +142,7 @@ const UNFINISHED = {
     'under a bar at the very end': [(side) => `<div style="height:3000px"></div><p>Soon</p><div style="position:fixed;bottom:0;left:0;right:0;height:300px;background:#ccc">We keep some</div>
         <script>new IntersectionObserver(([e]) => { e.target.textContent = e.isIntersecting ? 'Sale in ${side}' : 'Soon'; }).observe(document.querySelector('p'))</script>`, {}, 'some of it is always under div'],
     'under a bar at the very start': [(side) => `<p>Sale in ${side}</p>${words(60)}<nav style="position:fixed;top:0;left:0;right:0;height:60px;background:#ccc">Home</nav>`, {}, 'some of it is always under nav'],
+    'a color under a bar at the very start': [(side) => `<div style="height:40px;background:${side === 'one' ? 'red' : 'blue'}"></div>${words(60)}<nav style="position:fixed;top:0;left:0;right:0;height:60px;background:#ccc">Home</nav>`, {}, 'some of it is always under nav'],
     'in fields between tall bars': [(side) => `<div style="height:4000px;position:relative">${Array.from({ length: 80 }, (_, n) => `<input style="position:absolute;left:0;top:${n * 50}px;height:20px">`).join('')}</div>${bar('top:0;height:300px')}${bar('bottom:0;height:300px')}
         <script>onscroll = () => document.querySelectorAll('input').forEach((e, n) => { e.value = scrollY <= 500 ? '' : n % 9 === 4 ? '${side}' : 'x'; })</script>`, {}, null],
     'passing by after a rest': [() => `<style>@keyframes s { 0%, 50% { transform: none } to { transform: translateX(-100%) } } p { white-space: nowrap; width: max-content }</style><div style="overflow:hidden"><p style="animation:s 20s linear infinite">${'News as it comes. '.repeat(20)}</p></div>`, {}, 'only parts were looked at of what passes by: p'],
@@ -188,6 +189,7 @@ const ORDINARY = {
     'long': words(150),
     'a bar on top': `${bar('top:0')}<main style="padding-top:60px">${words(60)}</main>`,
     'a bar at the foot': `<main style="padding-bottom:60px">${words(60)}</main>${bar('bottom:0')}`,
+    'an empty box to clear a bar at the foot': `${words(60)}<div style="height:80px"></div>${bar('bottom:0')}`,
     'both bars': `${bar('top:0')}<main style="padding:60px 0">${words(60)}</main>${bar('bottom:0')}`,
     'a bar that sticks': `<h1>Shop</h1><nav style="position:sticky;top:0;background:#ccc">Home</nav>${words(60)}`,
     'headings that stick': [0, 20, 40].map((n) => `<section><h2 style="position:sticky;top:0;background:#fff">From ${n}</h2>${words(20, n)}</section>`).join(''),
