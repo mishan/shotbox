@@ -77,7 +77,8 @@ export const eyes = () =>
                     a.pause();
                 }
             }
-            await frames();
+            if (some)
+                await frames();
         }
     };
 
