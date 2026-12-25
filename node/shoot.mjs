@@ -342,8 +342,10 @@ export async function shoot (context, pages, {
                     const up = at.y ? await stand(x, Math.max(0, at.y - height / 2)) : at;
                     if (at.y)
                         await draw(up);
-                    if (up.tall > at.tall + 1)
-                        doubts.push(['it grew once its end was reached, to', `${up.tall} px`]);
+                    /* Not what's only larger while it's in sight. */
+                    const { tall: now } = up.tall > at.tall + 1 ? await stand(x, at.y) : at;
+                    if (now > at.tall + 1)
+                        doubts.push(['it grew once its end was reached, to', `${now} px`]);
                     break;
                 }
                 clear = at.y + height - (covered ? 0 : at.foot);

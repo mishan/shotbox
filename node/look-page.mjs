@@ -93,7 +93,14 @@ export const eyes = () =>
             for (const v of document.querySelectorAll('video'))
             {
                 v.pause();
+                /* Till that's on the screen, not only sought: a busy browser may
+                   leave the frame before there. */
+                let there = !v.requestVideoFrameCallback || v.readyState < 2;
+                if (!there)
+                    v.requestVideoFrameCallback(() => { there = true; });
                 v.currentTime = 0;
+                for (let n = 0; !there && n < 20; n++)
+                    await frames();
             }
             for (const s of document.querySelectorAll('svg'))
             {
