@@ -10,6 +10,7 @@ export { checks, type Checks } from './check.mjs';
 export { dress, type Dressing } from './dress.mjs';
 export { pageErrors } from './errors.mjs';
 export { film, type Reel } from './film.mjs';
+export { checkFlow, flows, type FlowCheck, type FlowCheckOptions, type FlowFinding, type FlowPicture, type Flows, type FlowsOptions } from './flows.mjs';
 export { frames, steady, type FramesOptions, type Recorder } from './frames.mjs';
 export { gif, type GifOptions } from './gif.mjs';
 export { launch, until, type Launched, type LaunchOptions } from './launch.mjs';

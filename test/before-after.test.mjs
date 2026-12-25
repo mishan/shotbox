@@ -16,6 +16,7 @@ import path from 'node:path';
 
 import { beforeAfter, layout } from '../node/index.mjs';
 import { compare } from '../node/compare-page.mjs';
+import { readShots } from '../node/flows/shots.mjs';
 import { doubtsOf } from '../node/verdict.mjs';
 import { both, browser, dir, go, join, opened, photo, run, sale, scrolled, shell, spread, test, words } from './before-after.mjs';
 
@@ -303,6 +304,8 @@ test('before-after: a doubt the caller takes is listed with why, and nothing wai
 
     assert.deepEqual(first.views.map((v) => doubtsOf(v).filter((d) => d.startsWith('still busy'))), [[], [], ['still busy with the network after 5 s']]);
     assert.deepEqual([result.same.map((v) => v.page), result.doubted.map((v) => [v.page, v.doubts.length])], [['a'], [['b', 1], ['c', 1]]], result.text);
+    /* checkFlow() reads the same folder. */
+    assert.deepEqual((await readShots(first.out)).pictures.map((p) => p.doubts), first.views.map(doubtsOf));
     await opened(result, {}, async (page) =>
     {
         const last = await page.locator('main > details').last().innerText();

@@ -39,7 +39,10 @@ line says how many stale scratch dirs there are, and their size (see
 ## shoot
 
 **`shotbox shoot OUT.png [options] -- COMMAND...`** starts the command in a
-sealed session, waits, takes the picture and stops everything.
+sealed session, waits, takes the picture and stops everything. For more
+than one picture, or clicks and waits between them, write the steps as a
+[`play`](#play) script and play it in one session: `shotbox run -- sh -c
+'PROGRAM & shotbox play SCRIPT'`.
 
 - `--window RE` takes that window (its title, as it is or as a regex
   matched in full)

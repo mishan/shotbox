@@ -6,7 +6,7 @@ pieces several projects had copied between them:
 ```js
 import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
          dress, film, frames, steady, accessible, mutated, sweep,
-         shoot, beforeAfter, taps } from 'shotbox';
+         shoot, beforeAfter, taps, checkFlow } from 'shotbox';
 ```
 
 - `serve(dir, port = 0)`: a static server on localhost that serves ES
@@ -25,6 +25,8 @@ import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
 - `shoot(context, pages, options)` and `beforeAfter(browser, before, after,
   options)`: one HTML page of what a change did to every screen:
   [Before and after](#before-and-after).
+- `checkFlow(flow, { shots, draft })`: a feature's screens and the ways
+  between them, checked against their pictures: [Flows](#flows).
 - `launch(cmd, args)`: a program in its own process group, with `kill()`
   that reaches its children and `why()` that says how it ended and what it
   printed. `until(test, ms)` polls.
@@ -524,3 +526,39 @@ replaced `addEventListener` or `console.timeStamp`.
 repository, since npm installs from the top of a git repository and
 nowhere else, so `"shotbox": "github:mishan/shotbox"` in `devDependencies`
 works too, or `"file:../shotbox"` for a checkout beside yours.
+
+## Flows
+
+A flow file names a feature's screens, what leads from each to the next,
+and where people come in. `shotbox-flows` checks it against folders of
+pictures, so it can't drift from them unnoticed:
+
+```
+shotbox-flows signup.yaml --shots shots --shots mockup=design/signup --check
+shotbox-flows signup.yaml --shots shots --out flows-out/signup
+```
+
+It prints a count and then a finding a line, `file:line:column: code:
+message`, with the picture's path first where it's about a picture, and exits 0, 1 on any error, or 2 where it couldn't check. With
+`--draft`, screens still without their pictures are warnings. `checkFlow`
+(also `shotbox/flows`) is the same in Node, and needs no browser. It reads YAML with the `yaml` package, so a
+checkout used as `"file:../shotbox"` needs `npm ci` of its own for it.
+
+With `--out`, or as `flows(browser, flow, { shots, out, version, date })`,
+it also writes a page: a diagram, and a card for every screen with its
+picture, its ways out and in, and links to its other views. `out` gets
+`index.html` and `flow-pictures/`, each replaced, and nothing else there is
+touched: an `index.html` flows didn't write is refused. One run at a time may
+write an `out`. The folder can be zipped or served as it is, and the page
+needs no script. A run that fails while reading or writing leaves no page; one
+refused before that, or that can't start Chromium, leaves the last one, so go
+by the exit status. Each screen's card, and its box where the diagram draws it
+alone, has `data-screen="<id>"`, the same in every run, for whatever files
+notes by screen. The command launches the Chromium of the Playwright in the
+folder it's run in, which measures the diagram's text.
+
+The format, every check and how pictures are found by name are in the
+design, [flows-design.md](flows-design.md), sections 4, 6 and 8. A
+`--shots` folder either has a `views.json`, a list of each view's page,
+width, theme, text size and file, or is a hand-made one with pictures named
+`<screen>-<width>-<light|dark>[-text<percent>].png` (or `.webp`, `.jpg`).
