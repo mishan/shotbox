@@ -40,7 +40,7 @@ export const eyes = () =>
     /* What has shown, and where, till it's in a picture. */
     const seen = new Map();
     /* Whoever else looks at this page, or a frame, has paused the same. */
-    const endless = window[Symbol.for('shotbox: endless')] ??= new Set(), places = window[Symbol.for('shotbox: places')] ??= new WeakMap();
+    const endless = window[Symbol.for('shotbox: endless')] ??= new Set();
     const note = () =>
     {
         for (const e of here())
@@ -158,7 +158,8 @@ export const eyes = () =>
                     }
                 return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
             };
-            const under = stays.size ? here().filter((e) => !stays.has(e)).flatMap(spotsOf) : [];
+            const under = stays.size ? all.filter((e) => !stays.has(e) && (leaf(e) || !e.childElementCount) && inWindow(e.getBoundingClientRect()) && shows(e))
+                .flatMap((e) => leaf(e) ? spotsOf(e) : place(e.getBoundingClientRect())) : [];
             for (const e of stays)
             {
                 const r = shown(e), from = Math.max(0, r.top), to = Math.min(innerHeight, r.bottom), low = from + to > innerHeight;
@@ -184,20 +185,22 @@ export const eyes = () =>
             for (const a of [...endless].filter((a) => a.playState === 'paused'))
             {
                 const { delay, duration, direction } = a.effect.getTiming();
-                a.currentTime = delay + (Number.isFinite(duration) ? part * duration : 0);
-                /* What goes by more than all there's to see of it between two parts
-                   isn't seen whole. */
-                const { target } = a.effect, was = part ? places.get(a) : null;
-                if (target)
-                {
-                    const { x, y } = target.getBoundingClientRect(), box = target.parentElement ?? document.documentElement;
-                    places.set(a, { x, y });
-                    if (was && (Math.abs(x - was.x) > Math.min(innerWidth, box.clientWidth || innerWidth) + 1 || Math.abs(y - was.y) > innerHeight + 1))
-                        passed.push(name(target));
-                }
+                const { target } = a.effect, own = [0];
+                const put = (at) => { a.currentTime = delay + (Number.isFinite(duration) ? at * duration : 0); };
                 for (const at of [0.5, ...(a.effect.getKeyframes?.() ?? []).map((k) => k.computedOffset)])
                     if (at < 1 || direction.startsWith('alternate'))
-                        parts.add(direction.endsWith('reverse') ? 1 - at : at);
+                        own.push(direction.endsWith('reverse') ? 1 - at : at);
+                own.forEach((at) => parts.add(at));
+                /* What goes by more than all there's to see of it between two parts,
+                   or from the last to its end, isn't seen whole. */
+                if (target && !part)
+                {
+                    const box = target.parentElement ?? document.documentElement, wide = Math.min(innerWidth, box.clientWidth || innerWidth);
+                    const at = [...own.sort((p, q) => p - q), 0.9999].map((at) => { put(at); return target.getBoundingClientRect(); });
+                    if (at.some((r, n) => n && (Math.abs(r.x - at[n - 1].x) > wide + 1 || Math.abs(r.y - at[n - 1].y) > innerHeight + 1)))
+                        passed.push(name(target));
+                }
+                put(part);
             }
             for (const s of walk(document).filter((e) => e.localName === 'svg'))
             {

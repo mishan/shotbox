@@ -43,16 +43,17 @@ const RUN_MS = 3000, IN_TURN_MS = 3000, HOP_MS = 1000;
 /* How much longer the second look at a page takes. What the page's clock
    doesn't hold, such as a worker's timer, comes at another point in it. */
 const LINGER_MS = 3000;
-/* From when a page's clock starts to when its picture is taken: longer than
-   a page takes to load, or its clock would be past it. */
-const LOAD_MS = 60000;
+/* From when a page's clock starts to when its first picture is taken, however
+   long it took to load. Timers of a minute have gone off by then, and those of
+   a minute and a half don't yet at the last place of the longest page. */
+const AGE_MS = 66000;
+/* Up to here its timers go off in their turn; then, but for STEPS, all that's
+   due goes off once, and together. What goes off every so often does from when
+   the page loaded, sooner or later, but from there on as it does in each run. */
+const EARLY_MS = 20000;
 /* How far the page's clock goes on at each place it's scrolled to: longer than
    what waits for a scroll to end does, half a second mostly. */
 const STOP_MS = 600;
-/* Before that, once and in one go. What goes off every so often does from when
-   the page loaded, sooner or later: all that's due in a minute goes off once
-   here, and from here on, as it does in each run. */
-const LEVEL_MS = 60000;
 /* More than a frame. */
 const LAST_MS = 20;
 /* Pictures of one place, for what never stops moving. */
@@ -235,27 +236,24 @@ export async function shoot (context, pages, {
        for the time between. */
     const wind = async (of, page, net) =>
     {
-        const stop = until - STEPS * STEP_MS, start = Date.now();
+        const from = until - AGE_MS, stop = until - STEPS * STEP_MS, start = Date.now();
         /* A time gone by stops it where it is. What it says to that is no fault. */
         const past = (e) => { if (!/to the past/.test(e.message)) throw e; };
-        await within(of.clock.pauseAt(until - LOAD_MS).catch(past));
-        let left = stop - await within(page.evaluate(() => Date.now()));
-        if (!(left >= 0))
-            throw new Error(`took over ${(LOAD_MS - STEPS * STEP_MS) / 1000} s to load`);
-        for (; left > HOP_MS; left -= RUN_MS)
-        {
-            if (Date.now() - start > IN_TURN_MS)
-                break;
-            await within(of.clock.runFor(Math.min(RUN_MS, left - HOP_MS)));
-        }
+        await within(of.clock.pauseAt(from).catch(past));
+        const now = await within(page.evaluate(() => Date.now()));
+        if (!(now <= stop))
+            throw new Error(`took over ${(stop - from) / 1000} s to load`);
+        let left = from + EARLY_MS - now;
+        for (; left > HOP_MS && Date.now() - start <= IN_TURN_MS; left -= RUN_MS)
+            await within(of.clock.runFor(Math.min(RUN_MS, left)));
         /* The odd part first, as an interval goes on from the last whole one. */
-        while (left > HOP_MS)
+        while (left > 0)
         {
             left -= left % HOP_MS || HOP_MS;
-            await within(of.clock.pauseAt(stop - left).catch(past));
+            await within(of.clock.pauseAt(from + EARLY_MS - left).catch(past));
         }
-        /* A frame's clock may be off the page's by a little. */
         await within(of.clock.pauseAt(stop).catch(past));
+        net.again();
         await net.quiet(ASKED_MS);
         for (let n = 0; n < STEPS; n++)
         {
@@ -273,11 +271,6 @@ export async function shoot (context, pages, {
     {
         const windows = [], doubts = [];
         let gone = 0;
-        if (until !== null)
-        {
-            await within(of.clock.fastForward(LEVEL_MS));
-            gone += LEVEL_MS;
-        }
         const stand = async (x, y) =>
         {
             net.asked();
@@ -339,16 +332,20 @@ export async function shoot (context, pages, {
                     doubts.push(['it could not be scrolled to', `${x},${y}`]);
                     break;
                 }
+                /* There's no scrolling past either end. */
+                const room = height - at.top - at.foot, covered = room < height / 4;
+                if (covered || !at.y && at.top || last() && at.foot)
+                    doubts.push(['some of it is always under', at.by]);
                 if (last())
                 {
                     /* Some bars come only on the way up. */
+                    const up = at.y ? await stand(x, Math.max(0, at.y - height / 2)) : at;
                     if (at.y)
-                        await draw(await stand(x, Math.max(0, at.y - height / 2)));
+                        await draw(up);
+                    if (up.tall > at.tall + 1)
+                        doubts.push(['it grew once its end was reached, to', `${up.tall} px`]);
                     break;
                 }
-                const room = height - at.top - at.foot, covered = room < height / 4;
-                if (covered)
-                    doubts.push(['some of it is always under', at.by]);
                 clear = at.y + height - (covered ? 0 : at.foot);
                 y = at.y + Math.round(Math.max(height / 4, Math.min(height / 2, room)));
             }
@@ -364,7 +361,7 @@ export async function shoot (context, pages, {
 
         if (until !== null)
         {
-            await within(of.clock.install({ time: until - LOAD_MS }));
+            await within(of.clock.install({ time: until - AGE_MS }));
             await within(of.clock.resume());
         }
         const arrived = await load(tab, p, view, height, () => net.quiet(), net.clear);

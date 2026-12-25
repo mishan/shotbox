@@ -135,6 +135,18 @@ const UNFINISHED = {
     'told by a bar that comes on the way up': [(side) => `<nav hidden style="position:fixed;top:0;background:#ccc">Sale in ${side}</nav><div style="height:3000px"></div><p>End</p><script>let was = 0; onscroll = () => { document.querySelector('nav').hidden = !scrollY || scrollY >= was; was = scrollY; }</script>`, {}, null],
     'more without end': [() => `<main>${words(30)}</main><footer>More</footer><script>new IntersectionObserver(([e], o) => { if (!e.isIntersecting) return; document.querySelector('main').insertAdjacentHTML('beforeend', '<p style="height:1500px">More</p>'); o.unobserve(e.target); o.observe(e.target); }).observe(document.querySelector('footer'))</script>`, {}, /only its first 16000 px were compared of \d+$/],
     'passing by in a long line': [() => `<style>@keyframes s { to { transform: translateX(-100%) } } p { white-space: nowrap; width: max-content }</style><div style="overflow:hidden"><p style="animation:s 20s linear infinite">${'News as it comes. '.repeat(30)}</p></div>`, {}, 'only parts were looked at of what passes by: p'],
+    'more once it\'s scrolled back up': [(side) => `<p>Here</p><main style="height:2000px"></main><script>let was = 0; onscroll = () => { if (scrollY && scrollY < was && was > 1000 && window.end) document.querySelector('main').insertAdjacentHTML('afterend', '<p style="height:900px">More in ${side}</p>'); window.end = scrollY + innerHeight >= document.documentElement.scrollHeight - 1; was = scrollY; }</script>`, { open: async () => {} }, /it grew once its end was reached, to \d+ px$/],
+    'longer than a picture for a while': [() => '<p>Here</p><main style="height:9000px"></main><script>onscroll = () => { document.querySelector("main").style.height = scrollY > 3000 && scrollY < 5000 ? "17000px" : "9000px"; }</script>', {}, /only its first 16000 px were compared of \d+$/],
+    'there once most of it was in sight': [(side) => `<p>Here</p><div style="height:1140px"></div><section style="height:800px"></section><div style="height:1500px"></div>
+        <script>new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.9) e.target.innerHTML = '<h2>Sale in ${side}</h2>'; }, { threshold: 0.9 }).observe(document.querySelector('section'))</script>`, {}, null],
+    'under a bar at the very end': [(side) => `<div style="height:3000px"></div><p>Soon</p><div style="position:fixed;bottom:0;left:0;right:0;height:300px;background:#ccc">We keep some</div>
+        <script>new IntersectionObserver(([e]) => { e.target.textContent = e.isIntersecting ? 'Sale in ${side}' : 'Soon'; }).observe(document.querySelector('p'))</script>`, {}, 'some of it is always under div'],
+    'under a bar at the very start': [(side) => `<p>Sale in ${side}</p>${words(60)}<nav style="position:fixed;top:0;left:0;right:0;height:60px;background:#ccc">Home</nav>`, {}, 'some of it is always under nav'],
+    'in fields between tall bars': [(side) => `<div style="height:4000px;position:relative">${Array.from({ length: 80 }, (_, n) => `<input style="position:absolute;left:0;top:${n * 50}px;height:20px">`).join('')}</div>${bar('top:0;height:300px')}${bar('bottom:0;height:300px')}
+        <script>onscroll = () => document.querySelectorAll('input').forEach((e, n) => { e.value = scrollY <= 500 ? '' : n % 9 === 4 ? '${side}' : 'x'; })</script>`, {}, null],
+    'passing by after a rest': [() => `<style>@keyframes s { 0%, 50% { transform: none } to { transform: translateX(-100%) } } p { white-space: nowrap; width: max-content }</style><div style="overflow:hidden"><p style="animation:s 20s linear infinite">${'News as it comes. '.repeat(20)}</p></div>`, {}, 'only parts were looked at of what passes by: p'],
+    'covered after a minute and a half': [(side) => `${scrolled('tell()', side)}<script>setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;background:#fff">Still there?</div>'); }, 90000)</script>`, {}, null],
+    'signed out after a minute and a half': [(side) => `${scrolled('tell()', side)}<script>setTimeout(() => { document.body.innerHTML = '<p>Signed out</p>'; }, 90000)</script>`, {}, null],
     'nothing at all': [() => '<div style="height:300px"></div>', {}, 'nothing shows on it'],
     'still loading further down': [() => '<div style="height:1500px"></div><p>Soon</p><div style="height:1500px"></div><script>onscroll = () => { document.querySelector("p").ariaBusy = `${scrollY > 700 && scrollY < 1500}`; }</script>', {}, 'it says it is still loading p'],
     'stuck in a timer': [(side) => `<p>${side}</p><script>setTimeout(() => { for (;;) {} }, 58000)</script>`, {}, STUCK],
@@ -176,13 +188,13 @@ const ORDINARY = {
     'long': words(150),
     'a bar on top': `${bar('top:0')}<main style="padding-top:60px">${words(60)}</main>`,
     'a bar at the foot': `<main style="padding-bottom:60px">${words(60)}</main>${bar('bottom:0')}`,
-    'both bars': `${bar('top:0')}${words(60)}${bar('bottom:0')}`,
+    'both bars': `${bar('top:0')}<main style="padding:60px 0">${words(60)}</main>${bar('bottom:0')}`,
     'a bar that sticks': `<h1>Shop</h1><nav style="position:sticky;top:0;background:#ccc">Home</nav>${words(60)}`,
     'headings that stick': [0, 20, 40].map((n) => `<section><h2 style="position:sticky;top:0;background:#fff">From ${n}</h2>${words(20, n)}</section>`).join(''),
     'a table\'s head that sticks': `<table><thead style="position:sticky;top:0;background:#fff"><tr><th>Line</thead>${Array.from({ length: 90 }, (_, n) => `<tr><td>${n * 7919}`).join('')}</table>`,
     'a column at the side': `<div style="display:grid;grid-template-columns:100px 1fr"><aside style="position:sticky;top:0;height:500px">Contents</aside><main>${words(60)}</main></div>`,
-    'a bar that hides going down': `${bar('top:0')}${words(90)}<script>let was = 0; onscroll = () => { document.querySelector('nav').style.transform = scrollY > was ? 'translateY(-100%)' : ''; was = scrollY; }</script>`,
-    'a bar that shrinks': `${bar('top:0;transition:height .3s')}${words(60)}<script>onscroll = () => { document.querySelector('nav').style.height = scrollY > 50 ? '40px' : '60px'; }</script>`,
+    'a bar that hides going down': `${bar('top:0')}<main style="padding-top:60px">${words(90)}</main><script>let was = 0; onscroll = () => { document.querySelector('nav').style.transform = scrollY > was ? 'translateY(-100%)' : ''; was = scrollY; }</script>`,
+    'a bar that shrinks': `${bar('top:0;transition:height .3s')}<main style="padding-top:60px">${words(60)}</main><script>onscroll = () => { document.querySelector('nav').style.height = scrollY > 50 ? '40px' : '60px'; }</script>`,
     'a way back up': `${words(60)}<button style="position:fixed;right:9px;bottom:9px" hidden>Up</button><script>onscroll = () => { document.querySelector('button').hidden = scrollY < 400; }</script>`,
     'how far it\'s read': `<i style="position:fixed;top:0;left:0;height:4px;background:teal"></i>${words(60)}<script>onscroll = () => requestAnimationFrame(() => { document.querySelector('i').style.width = 100 * scrollY / (document.documentElement.scrollHeight - innerHeight) + '%'; })</script>`,
     'which part is read': `<nav style="position:sticky;top:0;background:#fff"><a>One</a> <a>Two</a></nav><section>${words(30)}</section><section>${words(30, 30)}</section><script>const a = document.querySelectorAll('a'); document.querySelectorAll('section').forEach((s, n) => new IntersectionObserver(([e]) => { a[n].style.fontWeight = e.isIntersecting ? 700 : 400; }, { rootMargin: '-50% 0px' }).observe(s))</script>`,
@@ -198,6 +210,8 @@ const ORDINARY = {
     'words that pass by': `<style>@keyframes s { to { transform: translateX(-100%) } } p { white-space: nowrap; width: max-content } .by { overflow: hidden }</style><div class="by"><p style="animation:s 20s linear infinite">${'News as it comes. '.repeat(4)}</p></div>${words(50)}`,
     'slides that take turns': `<style>@keyframes s { 0%, 30% { opacity: 1 } 35%, 95% { opacity: 0 } } b { position: absolute; opacity: 0; animation: s 9s infinite }</style>${[0, 3, 6].map((n) => `<b style="animation-delay:-${n}s">Slide ${n}</b>`).join('')}<div style="height:99px"></div>${words(50)}`,
     'slides by a timer': `<script src="/late"></script><h2>Slide 0</h2>${words(60)}<script>let n = 0; setInterval(() => { document.querySelector('h2').textContent = 'Slide ' + ++n % 4; }, 5000)</script>`,
+    'a bar by a timer of two minutes': `<script src="/late"></script>${bar('top:0')}<main style="padding-top:60px">${words(90)}</main><script>let n = 0; setInterval(() => { document.querySelector('nav').textContent = 'Slide ' + ++n; }, 120000)</script>`,
+    ...Object.fromEntries([30, 90].map((s) => [`news asked for every ${s} s`, `${bar('top:0')}<main style="padding-top:60px">${words(60)}</main><script>setInterval(() => { const e = document.querySelector('nav'); e.textContent = 'Wait'; fetch('/poll').then(() => setTimeout(() => { e.textContent = 'News'; }, 300)); }, ${s * 1000})</script>`])),
     'a clock': `<nav style="position:fixed;top:0">Now</nav>${words(60)}<script>setInterval(() => { document.querySelector('nav').textContent = new Date().toISOString(); }, 100)</script>`,
     'drawn frame by frame': `<canvas width="300" height="100"></canvas>${words(50)}<script>const at = document.querySelector('canvas').getContext('2d'); const draw = (t) => { at.clearRect(0, 0, 300, 100); at.fillRect(150 + 90 * Math.sin(Date.now() / 700), 30, 30, 30); requestAnimationFrame(draw); }; draw()</script>`,
     'a page at a time': `<style>html { scroll-snap-type: y mandatory; scroll-behavior: smooth } section { height: 100vh; scroll-snap-align: start }</style>${bar('top:0')}${[1, 2, 3, 4].map((n) => `<section><h2 style="padding-top:70px">Part ${n}</h2></section>`).join('')}`,
@@ -209,7 +223,7 @@ const ORDINARY = {
     'a bar that cuts its list': `<nav style="position:fixed;top:0;left:0;width:100%;height:90px;overflow:hidden;background:#ccc">${words(40, 200)}</nav><main style="padding-top:90px">${words(60)}</main>`,
     'a closed drawer': `<nav style="position:fixed;left:-300px;top:0;width:300px;height:100%;overflow:auto">${words(80)}</nav>${words(30)}`,
     'a box over it all': `${words(60)}<div style="position:fixed;inset:0;background:#0008"></div><div role="dialog" aria-modal="true" style="position:fixed;inset:10% 20px;background:#fff">Sure?</div>`,
-    'cookies to agree to': `${words(60)}<div style="position:fixed;bottom:0;left:0;right:0;height:300px;background:#fff">We keep some</div>`,
+    'cookies to agree to': `<main style="padding-bottom:300px">${words(60)}</main><div style="position:fixed;bottom:0;left:0;right:0;height:300px;background:#fff">We keep some</div>`,
     'wider than the window': `<table>${Array.from({ length: 30 }, (_, n) => `<tr>${Array.from({ length: 20 }, (_, i) => `<td>${n * i * 7919}`).join('')}`).join('')}</table>`,
     'text of another size in view': `${words(30)}<h2 style="transition:font-size .3s">Big</h2>${words(30)}<script>new IntersectionObserver(([e]) => { e.target.style.fontSize = e.isIntersecting ? '40px' : '20px'; }).observe(document.querySelector('h2'))</script>`,
 };
@@ -222,7 +236,7 @@ for (const [name, page] of Object.entries(ORDINARY).map(([name, page]) => [name,
     test(`before-after: an ordinary page is the same, each time: ${name}`, async () =>
     {
         const red = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><circle r="50" fill="red"/></svg>' };
-        const [first, ...others] = await Promise.all(Array.from({ length: 1 + TIMES }, () => run({ ...ANY, red, late: later(), [name]: page[0] }, { widths: [page[1] ?? 390] }, [name])));
+        const [first, ...others] = await Promise.all(Array.from({ length: 1 + TIMES }, (_, n) => run({ ...ANY, red, late: later(), poll: async () => { await new Promise((ok) => setTimeout(ok, n ? 900 : 0)); return words(1); }, [name]: page[0] }, { widths: [page[1] ?? 390] }, [name])));
         assert.ok(others.length > 0);
         for (const { same, text } of await Promise.all(others.map((again) => join(first, again))))
             assert.deepEqual(same.map((v) => v.page), [name], text);

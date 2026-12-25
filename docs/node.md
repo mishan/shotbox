@@ -252,25 +252,51 @@ rounds what moved by a part of a pixel. Another such row, as where a line went
 from 1 px to 2, is told on the page's card.
 
 Each page's section has the view it shows in `data-screen`, for a tool that
-keeps comments: `home, 390 px, light, 100% text`, the same in every report.
+keeps comments: `home, 390 px, light, 100% text`, the same in every report
+(without scripts, only the page's name).
+
+**What it doesn't see.** The page is a report for a person to read, not a gate.
+"No difference found" means that none of the pictures differs, place by place,
+and that there's no doubt about either side. It isn't a promise that the page
+is the same. These it can't tell:
+
+- what shows only for a press, a pointer or the focus, unless `open` does it: a
+  hover, a tooltip, a `title`, a closed `details`, a menu, an `alert`;
+- what a box cuts off with no way to scroll to it, a dialog covers, or a field
+  is too short for;
+- what shows for less than half a window of scrolling, between two pictures;
+- what a page does by itself later on: a socket's news still to come, a timer
+  of a minute and a half or more. One that falls due while the page is scrolled
+  may do so at another place in each run, a false difference; on a page that
+  takes over 5 s to load, one of a minute may;
+- what's under something that covers the page within its first minute, as it's
+  there in every picture;
+- slides that a timer changes, but for the one there; what an SVG animates, but
+  for its start;
+- in a closed shadow root, a box that scrolls, a bar, or what never stops
+  moving: they're only pictured;
+- a page that shows the wrong thing at the right address, or an `open` that
+  takes both runs to the same wrong one;
+- a request that was aborted, as by the page's own `AbortSignal.timeout`;
+- what a worker, IndexedDB or a task put off by `scheduler` does by a clock of
+  its own, if it comes later than both looks: some 4 s after the page does;
+- two runs against one build by mistake.
+
+A canvas that counts its frames, or a clock with seconds, may differ from run
+to run with nothing changed: mask it.
 
 **What's looked at.** Each view is one picture of the whole page, to 16,000 px,
 then one of the window at every half of its height going down (less where bars
 cover more than half, so that nothing is under one each time), across too where
 the page is wide, and one more half a window back up from the end, all after
 `open` if there's one. What a bar covers in the first, and what shows only in
-sight or as the page is scrolled, are in the others. The page's clock goes on
-by a minute before these, so that slides that take turns are at the same one
-however long the page took to load, and by 0.6 s at each, for what waits for a
-scroll to end: a clock says more than `time` in them. What never stops moving
-is held at its start, at half its way and at each of its keyframes, a picture
-for each.
-
-"No difference found" means that none of these pictures differs, place by
-place, and that there's no doubt about either side. It isn't a promise that the
-page is the same. Where only the window's pictures differ, the report shows the
-pair that differs most and says how far down it is. Where the whole page's do,
-the window's aren't compared, so more may have changed than is outlined.
+sight or as the page is scrolled, are in the others. The page's clock stands at
+`time` for the first and goes on by 0.6 s at each of these, for what waits for
+a scroll to end. What never stops moving is held at its start, at half its way
+and at each of its keyframes, a picture for each. Where only the window's
+pictures differ, the report shows the pair that differs most and says how far
+down it is. Where the whole page's do, the window's aren't compared, so more
+may have changed than is outlined.
 
 **What can't be vouched for.** No difference is said to be found only if both
 sides are known to be of the page asked for, whole and finished. Otherwise each
@@ -287,9 +313,10 @@ the page and in `text`; `doubted` has them. These are doubts:
   context that has been there;
 - something that showed at first and is in no picture, with nothing in its
   place, such as a message that goes away by itself or at the first scroll;
-- a page on which nothing shows; a place that can't be scrolled to; what's
-  always under a bar; what never stops moving, with more than 8 keyframes, or
-  going by further than can be seen between two of them, as a long line does;
+- a page on which nothing shows, or that grows once its end was reached; a place
+  that can't be scrolled to; what's under a bar at the page's top or its end, or
+  always; what never stops moving, with more than 8 keyframes, or going by
+  further than can be seen between two of them, as a long line does;
 - a box, a frame or a row that scrolls, since only what shows of it is in the
   picture: to see the rest, add a page whose `open` scrolls it. So is a page
   over 16,000 px, long or wide, which is cut there;
@@ -308,42 +335,23 @@ up to 5 s. The address is without its query, so taking `/api` lets every call
 to it be, whatever it asks for. A picture taken so may be what the page waits
 for to be loaded.
 
-It can't tell:
-
-- what shows only for a press, a pointer or the focus, unless `open` does it: a
-  hover, a tooltip, a `title`, a closed `details`, a menu, an `alert`;
-- what a box cuts off with no way to scroll to it, or a dialog covers;
-- what shows for less than half a window of scrolling, between two pictures;
-- slides that a timer changes, but for the one there; what an SVG animates, but
-  for its start;
-- a closed shadow root: a box in it that scrolls, a bar, and what never stops
-  moving aren't known of, only pictured;
-- text cut off in a field;
-- a canvas that counts its frames, or a clock with seconds, may differ from run
-  to run: mask it;
-- a page that shows the wrong thing at the right address, or an `open` that
-  takes both runs to the same wrong one;
-- a request that was aborted, as by the page's own `AbortSignal.timeout`;
-- a socket's news still to come, or a timer set for later than `time`;
-- what a worker, IndexedDB or a task put off by `scheduler` does by a clock of
-  its own, if it comes later than both looks: some 4 s after the page does;
-- two runs against one build by mistake.
-
 Runs with another `time`, `height`, `accept` or browser, or the same folder
 twice, are refused.
 
-**What moves by itself.** The page's clock starts a minute before `time` (noon
-on January 1, 2026) as it loads, and is put on to `time`, its timers going off
-in their turn, and stopped for the pictures; `null` leaves it alone. So a clock
-says the same in each run, and a message that goes away by itself is gone, but
-a time written as the page loads, or what `setInterval` counts, can differ by
-as long as the server took. `Math.random` is seeded, animations (CSS and SVG)
-are held, videos are at their start and reduced motion is asked for. Lazy
-pictures are loaded, and the page is scrolled to its end and back before its
-picture, but not after `open`. The clock is the context's, so give `shoot` a
-context of its own. On a page whose timers go off all the time, such as a game,
-those due within a second of each other may go off together. A page that
-doesn't answer in 30 s is told as not drawn.
+**What moves by itself.** The page's clock starts some minute (66 s) before
+`time`, noon on January 1, 2026, as it loads. It's put on to `time` before the
+first picture, its timers going off in their turn for the first 20 s and then
+once each, all together, so that every picture has the page at one age, however
+long it took to load; `null` leaves it alone. So a clock says the same in each
+run, and a message that goes away by itself is gone, but a time written as the
+page loads, or what `setInterval` counts, can differ by as long as the server
+took. `Math.random` is seeded, animations (CSS and SVG) are held, videos are at
+their start and reduced motion is asked for. Lazy pictures are loaded, and the
+page is scrolled to its end and back before its picture, but not after `open`.
+The clock is the context's, so give `shoot` a context of its own. On a page
+whose timers go off all the time, such as a game, those due within a second of
+each other may go off together. A page that doesn't answer in 30 s is told as
+not drawn.
 
 A view takes about 7 s, and 2 s more for each window's height the page is long,
 so some 40 s at 16,000 px. It's mostly waiting, but a run draws its views one
