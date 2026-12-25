@@ -30,7 +30,7 @@ const STYLE = `
 :root { color-scheme: light dark; --back: #fff; --fore: #1c1c1e; --soft: #56565c; --card: #f3f3f5; --line: #85858c; --link: #0a56b8; --bad: #a61b1b; --on: #1c1c1e; --onfore: #fff; --void: #d9d9de }
 @media (prefers-color-scheme: dark) { :root { --back: #131315; --fore: #ececef; --soft: #aeaeb6; --card: #212124; --line: #7c7c85; --link: #86b7ff; --bad: #ff9c94; --on: #ececef; --onfore: #131315; --void: #38383d } }
 * { box-sizing: border-box }
-body { margin: 0 auto; max-width: 1500px; padding: 12px; font: 16px/1.45 system-ui, sans-serif; color: var(--fore); background: var(--back); overflow-wrap: anywhere }
+body { margin: 0 auto; max-width: 1500px; padding: 12px; font: 1rem/1.45 system-ui, sans-serif; color: var(--fore); background: var(--back); overflow-wrap: anywhere }
 h1 { font-size: 1.4rem; line-height: 1.2; margin: 4px 0 8px } h2 { font-size: 1.15rem; margin: 0 } p { margin: 6px 0 }
 a { color: var(--link) } .soft, small { color: var(--soft) } small { font-size: .875rem }
 dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0 10px } dd { margin: 0 } dt { color: var(--soft) }
@@ -133,6 +133,7 @@ const script = () =>
         const draw = () =>
         {
             const how = document.body.dataset.how, { places } = view, at = places[place];
+            root.dataset.screen = `${view.page}, ${view.at}`;
             const near = choice('zoom') === 'near';
             const width = near ? Math.min(view.wide, Math.max(NARROWEST, at.width + 2 * PAD)) : view.wide;
             const x = near ? Math.min(view.wide - width, Math.max(0, at.x + (at.width - width) / 2)) : 0;
@@ -153,7 +154,7 @@ const script = () =>
 
             const kind = at.before.height < 8 && at.after.height > 8 ? 'added' : at.after.height < 8 && at.before.height > 8 ? 'gone' : 'changed';
             const box = kind === 'gone' ? at.before : at.after;
-            where.textContent = near ? `${kind[0].toUpperCase()}${kind.slice(1)}: ${at.width} x ${box.height} px, ${box.y} px down` : `${places.length + view.more} ${places.length + view.more === 1 ? 'place' : 'places'} outlined`;
+            where.textContent = near ? `${kind[0].toUpperCase()}${kind.slice(1)}: ${at.width} x ${box.height} px, ${box.y} px down${view.stop ? ' the window' : ''}` : `${places.length + view.more} ${places.length + view.more === 1 ? 'place' : 'places'} outlined`;
             which.textContent = `${place + 1} of ${places.length}${view.more ? ` (and ${view.more} more)` : ''}`;
             for (const e of [back, which, next])
                 e.hidden = !near || places.length < 2;
@@ -252,9 +253,9 @@ export const reportHtml = ({ title, versions, date, changed, same, missing, doub
 ${l[0].pictures.map((p, s) => p && `<br><small>${SIDES[s]}: ${l.map((v) => link(v, s)).join('; ')}</small>`).filter(Boolean).join('') || `<br><small>${l.map((v) => esc(at(v))).join('; ')}</small>`}</li>`);
 
     const data = JSON.stringify({ changed: changed.map((v) => ({
-        page: v.page, at: at(v), much: much(v), pictures: v.pictures, wide: Math.max(...v.widths), widths: v.widths, heights: v.heights, places: v.places, more: v.more,
+        page: v.page, at: at(v), much: much(v), pictures: v.pictures, wide: Math.max(...v.widths), widths: v.widths, heights: v.heights, places: v.places, stop: Boolean(v.stop), more: v.more,
         said: [
-            ...v.stop ? [`The picture of the whole page is the same. This is the window scrolled ${v.stop.y} px down${v.stop.x ? `, ${v.stop.x} across` : ''}${v.stop.count > 1 ? `, the most changed of ${v.stop.count} such pictures` : ''}.`] : [],
+            ...v.stop ? [`The picture of the whole page has no difference. This is the window scrolled ${v.stop.y} px down${v.stop.x ? `, ${v.stop.x} across` : ''}${v.stop.count > 1 ? `, the most changed of ${v.stop.count} such pictures` : ''}.`] : [],
             ...v.heights[0] !== v.heights[1] ? [`The page is ${v.heights[1]} px long; it was ${v.heights[0]}.`] : [],
             ...doubts(v).map((d) => `In doubt: ${d}.`),
             ...v.rounding.length ? [`${some(v.rounding.length, 'row')} one pixel high, the same as the one beside, taken for rounding and not counted: ${v.rounding.slice(0, 5).join(', ')}${v.rounding.length > 5 ? ' ...' : ''} px down.`] : [],
@@ -277,21 +278,21 @@ ${l[0].pictures.map((p, s) => p && `<br><small>${SIDES[s]}: ${l.map((v) => link(
 <header>
 <h1>${esc(title)}</h1>
 <dl>${versions.map((v, s) => v && `<dt>${SIDES[s]}</dt><dd>${esc(v)}</dd>`).filter(Boolean).join('')}${date && `<dt>Date</dt><dd>${esc(date)}</dd>`}</dl>
-<p><b>${changed.length ? `${cards.length} of ${some(pages, 'page')} changed` : same.length ? `Nothing changed in ${some(same.length, 'view')} of ${some(count(same), 'page')}` : 'No page is known to be the same'}</b>${lost.length ? `, <b>${count(missing)} not drawn on both sides</b>` : ''}${doubted.length ? `, <b>${some(count(doubted), 'page')} can't be vouched for</b>` : ''}.${changed.length ? ' <span class="soft">Most changed first.</span>' : ''}</p>
+<p><b>${changed.length ? `${cards.length} of ${some(pages, 'page')} changed` : same.length ? `No difference found in ${some(same.length, 'view')} of ${some(count(same), 'page')}` : 'No page was compared without a doubt'}</b>${lost.length ? `, <b>${count(missing)} not drawn on both sides</b>` : ''}${doubted.length ? `, <b>${some(count(doubted), 'page')} can't be vouched for</b>` : ''}.${changed.length ? ' <span class="soft">Most changed first.</span>' : ''}</p>
 </header>
 <main>
 ${lost.length ? `<section class="bad"><h2>Not drawn on both sides</h2><ul>${lost.join('\n')}</ul></section>` : ''}
-${unsure.length ? `<details class="bad"${unsure.length > 3 ? '' : ' open'}><summary>${some(count(doubted), 'page')} can't be vouched for</summary><p>Their pictures may be unfinished, or not show it all, so one that looks the same may not be.</p><ul>${unsure.join('\n')}</ul></details>` : ''}
+${unsure.length ? `<details class="bad"${unsure.length > 3 ? '' : ' open'}><summary>${some(count(doubted), 'page')} can't be vouched for</summary><p>Their pictures may be unfinished, or not show it all, so one with no difference in them may have changed.</p><ul>${unsure.join('\n')}</ul></details>` : ''}
 ${cards.length > 3 ? `<details><summary>The ${cards.length} pages that changed</summary><ol>${cards.map((l, n) => `<li><a href="#page-${n + 1}">${esc(l[0].page)}</a> <small>${much(l[0])}</small></li>`).join('\n')}</ol></details>` : ''}
 ${cards.length ? `<div id="bar" hidden>${pick('how', 'How to compare', [['flip', 'Flip'], ['slide', 'Slider'], ['both', 'Side by side', 'wide']])}${pick('zoom', 'How much to show', [['near', 'Change'], ['whole', 'Whole page']])}</div>
 <p class="soft tap"><small>Tap a picture, or swipe it, to see the other side.</small></p>` : ''}
-${cards.map((l, n) => `<section class="page" id="page-${n + 1}" data-first="${changed.indexOf(l[0])}"><h2>${esc(l[0].page)}</h2><p class="plain">${l.map(pair).join('; ')}</p></section>`).join('\n')}
-${same.length ? `<details><summary>${some(same.length, 'view')} didn't change</summary><ul>${group(same, (v) => v.page).map((l) => `<li><b>${esc(l[0].page)}</b>${cards.some((c) => c[0].page === l[0].page) ? ' (but changed in others)' : ''}: ${l.map((v) => link(v, 1)).join('; ')}</li>`).join('\n')}</ul></details>` : ''}
+${cards.map((l, n) => `<section class="page" id="page-${n + 1}" data-screen="${esc(l[0].page)}" data-first="${changed.indexOf(l[0])}"><h2>${esc(l[0].page)}</h2><p class="plain">${l.map(pair).join('; ')}</p></section>`).join('\n')}
+${same.length ? `<details><summary>No difference found in ${some(same.length, 'view')}</summary><ul>${group(same, (v) => v.page).map((l) => `<li><b>${esc(l[0].page)}</b>${cards.some((c) => c[0].page === l[0].page) ? ' (but changed in others)' : ''}: ${l.map((v) => link(v, 1)).join('; ')}</li>`).join('\n')}</ul></details>` : ''}
 <details${masks.length || accepted.length ? ' open' : ''}><summary>What was left out, and how it was made</summary>
 ${masks.length ? `<p>Masked (gray in the pictures) and not compared, nor 2 px round it:</p><ul>${masks.map((m) => `<li><code>${esc(m.selector)}</code>: ${esc(m.reason)} <small>(${m.count ? `up to ${m.count} in a view, in ${some(m.views, 'view')}` : 'nothing anywhere matches it'})</small></li>`).join('\n')}</ul>` : '<p>Nothing was masked.</p>'}
 ${accepted.length ? `<p>Doubts whoever ran this takes for granted:</p><ul>${accepted.map((a) => `<li><code>${esc(a.doubt)}</code>: ${esc(a.reason)} <small>(${a.views ? `in ${some(a.views, 'view')}` : 'there was no such doubt'})</small></li>`).join('\n')}</ul>` : ''}
-<p>Animations were ended or held before each picture, and the page's random numbers were the same on both sides. ${time ? `Its clock ran from a minute before ${esc(time)} as it loaded, then stood still, but for 0.6 s at each place the page was scrolled to: a time or a count it wrote while it loaded may differ by some seconds.` : 'Its clock was left alone, so what tells the time may differ.'} A screen is the width by the height of the window; how much changed is how many pixels differ, against that.</p>
-<p>Not counted as a change: rows that only moved up or down; a color one level off in 255; and, beside another change, a single row of the background more or less, which is rounding. Any other such row is told on its card. Each page was also looked at from every place its window scrolls to; where the whole page changed, that wasn't compared, so more may have changed than is outlined. Not looked at: what a box cuts off with no way to scroll to it, and what takes a press, a pointer or the focus, such as a menu or a tooltip.</p>
+<p>Animations were ended or held before each picture, and the page's random numbers were the same on both sides. ${time ? `Its clock ran from a minute before ${esc(time)} as it loaded, then stood still, but for a minute before the page was scrolled and 0.6 s at each place it was scrolled to: a time or a count it wrote while it loaded may differ by some seconds.` : 'Its clock was left alone, so what tells the time may differ.'} A screen is the width by the height of the window; how much changed is how many pixels differ, against that.</p>
+<p>Not counted as a change: rows that only moved up or down; a color one level off in 255; and, beside another change, a single row of the background more or less, which is rounding. Any other such row is told on its card. What was compared is a picture of the whole page, to 16,000 px, and where that has no difference, of the window at every half of its height going down, and once more on the way up; where the whole page changed, more may have than is outlined. Not looked at: what shows between those places, or at other moments of what moves; what a box cuts off with no way to scroll to it; and what takes a press, a pointer or the focus, such as a menu or a tooltip.</p>
 <p>The pictures are ${(bytes / 1e6).toFixed(1)} MB of WebP, one pixel to a CSS pixel: exact, or quality 80 where that is smaller. They were compared before that.</p>
 </details>
 </main>

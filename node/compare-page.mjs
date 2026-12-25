@@ -240,6 +240,13 @@ export const blank = async (png) =>
     return new Uint32Array(at.getImageData(0, 0, picture.width, picture.height).data.buffer).every((p, _, all) => p === all[0]);
 };
 
+/* A PNG's width and height, if it's one that can be read whole. */
+export const size = async (png) =>
+{
+    const { width, height } = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    return [width, height];
+};
+
 /* A PNG as the smaller of a WebP without loss and one of quality 80, in
    base64, without the color profile Chromium adds; or the PNG again where a
    browser writes no WebP. */

@@ -49,6 +49,10 @@ const LOAD_MS = 60000;
 /* How far the page's clock goes on at each place it's scrolled to: longer than
    what waits for a scroll to end does, half a second mostly. */
 const STOP_MS = 600;
+/* Before that, once and in one go. What goes off every so often does from when
+   the page loaded, sooner or later: all that's due in a minute goes off once
+   here, and from here on, as it does in each run. */
+const LEVEL_MS = 60000;
 /* More than a frame. */
 const LAST_MS = 20;
 /* Pictures of one place, for what never stops moving. */
@@ -262,12 +266,18 @@ export async function shoot (context, pages, {
     };
 
     /* A picture of the window from everywhere the page scrolls to, each a while
-       after it came there, and what's told of the page there by `whole'. Each
-       goes on from what the last had clear of any bar. */
+       after it came there, and what's told of the page there by `whole'. Each is
+       half a window on from the last, or less, to go on from what that had clear
+       of any bar: what's near an edge may not know that it's in sight. */
     const stops = async (of, { page, more: net }, view, see, masks, whole) =>
     {
         const windows = [], doubts = [];
         let gone = 0;
+        if (until !== null)
+        {
+            await within(of.clock.fastForward(LEVEL_MS));
+            gone += LEVEL_MS;
+        }
         const stand = async (x, y) =>
         {
             net.asked();
@@ -294,9 +304,10 @@ export async function shoot (context, pages, {
             {
                 const all = [await within(see.evaluate((e, part) => e.hold(part), parts[n]))];
                 for (const f of page.frames().slice(1))
-                    all.push(await inFrame(f.evaluateHandle(eyes).then((e) => e.evaluate((e, part) => e.hold(part), parts[n])).catch(() => null)) ?? []);
+                    all.push(await inFrame(f.evaluateHandle(eyes).then((e) => e.evaluate((e, part) => e.hold(part), parts[n])).catch(() => null)) ?? { parts: [], passed: [] });
+                doubts.push(...all.flatMap(({ passed }) => passed).map((what) => ['only parts were looked at of what passes by:', what]));
                 if (!n)
-                    parts = [...new Set(all.flat())].sort((p, q) => p - q);
+                    parts = [...new Set(all.flatMap((it) => it.parts))].sort((p, q) => p - q);
                 if (parts.length > PARTS)
                     doubts.push(['it moves without end, in more ways than were looked at:', `${parts.splice(PARTS).length + PARTS}`]);
                 const hidden = [];
@@ -310,31 +321,39 @@ export async function shoot (context, pages, {
             }
         };
 
+        let longest = 0;
         for (let x = 0, wide = 1; x < Math.min(wide, TALLEST); x += view.width)
-            for (let clear = 0, top = 0, tall = 1; clear < Math.min(tall, TALLEST);)
+            for (let y = 0, clear = 0, tall = 1; y < Math.min(tall, TALLEST);)
             {
-                let at = await stand(x, Math.max(0, clear - top));
-                /* A bar that has come since may cover more. */
-                for (let n = 0; n < 2 && at.y && at.y + at.top > clear + 1; n++)
-                    at = await stand(x, Math.max(0, clear - at.top));
-                ({ top, tall, wide } = at);
+                let at = await stand(x, y);
+                const last = () => at.y + height >= at.tall - 1, under = () => at.y && at.y + at.top > clear + 1, short = () => at.y < y - 1 && !last();
+                /* A bar that has come since may cover more, and a page may have grown
+                   once its end was in sight. */
+                for (let n = 0; n < 2 && (under() || short()); n++)
+                    at = await stand(x, under() ? Math.max(0, clear - at.top) : y);
+                ({ tall, wide } = at);
+                longest = Math.max(longest, tall);
                 await draw(at);
-                const end = at.y + height >= tall - 1, far = Math.min(x, Math.max(0, wide - view.width));
-                if (Math.abs(at.x - far) > 1 || at.y && at.y + at.top > clear + 1 || at.y + height <= clear)
+                if (Math.abs(at.x - Math.min(x, Math.max(0, wide - view.width))) > 1 || under() || short())
                 {
-                    doubts.push(['it could not be scrolled to', `${x},${clear}`]);
+                    doubts.push(['it could not be scrolled to', `${x},${y}`]);
                     break;
                 }
-                if (end)
-                    break;
-                const least = clear + height / 4;
-                clear = at.y + height - at.foot;
-                if (clear < least)
+                if (last())
                 {
+                    /* Some bars come only on the way up. */
+                    if (at.y)
+                        await draw(await stand(x, Math.max(0, at.y - height / 2)));
+                    break;
+                }
+                const room = height - at.top - at.foot, covered = room < height / 4;
+                if (covered)
                     doubts.push(['some of it is always under', at.by]);
-                    clear = least;
-                }
+                clear = at.y + height - (covered ? 0 : at.foot);
+                y = at.y + Math.round(Math.max(height / 4, Math.min(height / 2, room)));
             }
+        if (longest > TALLEST && !view.cut)
+            doubts.push([`only its first ${TALLEST} px were compared of`, `${longest}`]);
         return { windows, doubts, gone };
     };
 

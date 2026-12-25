@@ -40,7 +40,7 @@ export const eyes = () =>
     /* What has shown, and where, till it's in a picture. */
     const seen = new Map();
     /* Whoever else looks at this page, or a frame, has paused the same. */
-    const endless = window[Symbol.for('shotbox: endless')] ??= new Set();
+    const endless = window[Symbol.for('shotbox: endless')] ??= new Set(), places = window[Symbol.for('shotbox: places')] ??= new WeakMap();
     const note = () =>
     {
         for (const e of here())
@@ -103,7 +103,7 @@ export const eyes = () =>
             if (!scroll)
                 return;
             const was = scrollY, end = document.documentElement.scrollHeight;
-            for (let y = innerHeight; y < end; y += innerHeight)
+            for (let y = innerHeight / 4; y < end; y += innerHeight / 4)
             {
                 scrollTo({ top: y, behavior: 'instant' });
                 await frames();
@@ -129,20 +129,39 @@ export const eyes = () =>
         frames,
 
         /* Where the window is, and how much of its top and its foot is under what
-           stays there as the page is scrolled. What fills it is no bar, and what's
-           behind a dialog isn't to be reached. */
+           stays there as the page is scrolled, or what's in that: a column with
+           nothing of the page under it is no bar. Nor is what fills the window, and
+           what's behind a dialog isn't to be reached. */
         async stand ()
         {
             await still();
             const page = document.documentElement, at = { x: scrollX, y: scrollY, wide: page.scrollWidth, tall: page.scrollHeight, top: 0, foot: 0, by: null };
-            for (const e of walk(document))
+            const all = walk(document), up = (e) => e.parentElement ?? e.getRootNode().host, stays = new Set(all.filter((e) =>
             {
                 const { position, top, bottom } = getComputedStyle(e), r = e.getBoundingClientRect();
-                if (position !== 'fixed' && !(position === 'sticky' && (r.top <= parseFloat(top) + 1 || r.bottom >= innerHeight - parseFloat(bottom) - 1))
-                    || !inWindow(r) || !shows(e) || e.closest('dialog:modal, [aria-modal=true]'))
-                    continue;
-                const from = Math.max(0, r.top), to = Math.min(innerHeight, r.bottom), low = from + to > innerHeight;
-                if (to - from > 0.9 * innerHeight)
+                return position === 'fixed' || position === 'sticky' && (r.top <= parseFloat(top) + 1 || r.bottom >= innerHeight - parseFloat(bottom) - 1);
+            }));
+            /* Each is after what it's in. */
+            for (const e of all)
+                if (stays.has(up(e)))
+                    stays.add(e);
+            /* What shows of one, which a box round it may cut. */
+            const shown = (e) =>
+            {
+                let { left, top, right, bottom } = e.getBoundingClientRect();
+                for (let p = up(e); stays.has(p); p = up(p))
+                    if (getComputedStyle(p).overflow !== 'visible')
+                    {
+                        const r = p.getBoundingClientRect();
+                        [left, top, right, bottom] = [Math.max(left, r.left), Math.max(top, r.top), Math.min(right, r.right), Math.min(bottom, r.bottom)];
+                    }
+                return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+            };
+            const under = stays.size ? here().filter((e) => !stays.has(e)).flatMap(spotsOf) : [];
+            for (const e of stays)
+            {
+                const r = shown(e), from = Math.max(0, r.top), to = Math.min(innerHeight, r.bottom), low = from + to > innerHeight;
+                if (!inWindow(r) || to - from > 0.9 * innerHeight || !shows(e) || e.closest('dialog:modal, [aria-modal=true]') || !under.some((u) => meet(u, place(r))))
                     continue;
                 if (low ? innerHeight - from > at.foot : to > at.top)
                     at.by = name(e);
@@ -158,13 +177,23 @@ export const eyes = () =>
            was before. */
         async hold (part)
         {
-            const parts = new Set([0]);
+            const parts = new Set([0]), passed = [];
             await still();
             /* One that's no longer paused was the page's to end. */
             for (const a of [...endless].filter((a) => a.playState === 'paused'))
             {
                 const { delay, duration, direction } = a.effect.getTiming();
                 a.currentTime = delay + (Number.isFinite(duration) ? part * duration : 0);
+                /* What goes by more than all there's to see of it between two parts
+                   isn't seen whole. */
+                const { target } = a.effect, was = part ? places.get(a) : null;
+                if (target)
+                {
+                    const { x, y } = target.getBoundingClientRect(), box = target.parentElement ?? document.documentElement;
+                    places.set(a, { x, y });
+                    if (was && (Math.abs(x - was.x) > Math.min(innerWidth, box.clientWidth || innerWidth) + 1 || Math.abs(y - was.y) > innerHeight + 1))
+                        passed.push(name(target));
+                }
                 for (const at of [0.5, ...(a.effect.getKeyframes?.() ?? []).map((k) => k.computedOffset)])
                     if (at < 1 || direction.startsWith('alternate'))
                         parts.add(direction.endsWith('reverse') ? 1 - at : at);
@@ -181,7 +210,7 @@ export const eyes = () =>
             document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
             await frames();
             found(here());
-            return [...parts].sort((p, q) => p - q);
+            return { parts: [...parts], passed };
         },
 
         /* What in the picture says the page isn't whole, or unfinished. `masks'
@@ -198,6 +227,9 @@ export const eyes = () =>
                 const r = e.getBoundingClientRect();
                 if (e.ariaBusy === 'true' && e.checkVisibility({ visibilityProperty: true }) && !within(place(r), masks))
                     found.push(['it says it is still loading', name(e)]);
+                /* A closed drawer waits beside the page. */
+                if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || r.left + scrollX >= Math.max(innerWidth, top.scrollWidth) || r.top + scrollY >= Math.max(innerHeight, top.scrollHeight))
+                    continue;
                 if (!r.width || !r.height || !e.checkVisibility({ visibilityProperty: true }) || within(place(r), masks))
                     continue;
                 const { overflowX, overflowY } = getComputedStyle(e), scrolls = /auto|scroll/;

@@ -20,7 +20,8 @@ export interface Place
 
 export interface ComparedView extends SweepView
 {
-    /** `doubted` has no pixel changed, but can't be called the same. */
+    /** `same` has no difference in any picture; `doubted` neither, but with a
+        doubt about them. */
     kind: 'missing' | 'changed' | 'doubted' | 'same';
     /** Why there's no picture: before, after. */
     failed: [string | null, string | null];
@@ -57,7 +58,7 @@ export interface BeforeAfter
 {
     /** The most changed first. */
     changed: ComparedView[];
-    /** No change, and no doubt of it. */
+    /** No difference found, and no doubt about either side. */
     same: ComparedView[];
     /** Not drawn, or not asked for, on one side or both. */
     missing: ComparedView[];

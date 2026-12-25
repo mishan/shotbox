@@ -243,36 +243,44 @@ in it.
 The page has what couldn't be drawn on both sides at the top, a new page and
 one that's gone among it, then what can't be vouched for, then each page that
 changed, the most changed first, cropped to the change. A tap or a swipe flips
-it in place; there's a slider, and side by side on a wide screen. What didn't
-change is a number with the list behind it. How much is the pixels that
-differ, against one screen. These don't count, and the page says so: rows
-that only moved up or down, a color one level off, and, beside another change,
-a single row of the background more or less, which is how a browser rounds
-what moved by a part of a pixel. Another such row, as where a line went from
-1 px to 2, is told on the page's card.
+it in place; there's a slider, and side by side on a wide screen. Where no
+difference was found is a number with the list behind it. How much is the
+pixels that differ, against one screen. These don't count, and the page says
+so: rows that only moved up or down, a color one level off, and, beside another
+change, a single row of the background more or less, which is how a browser
+rounds what moved by a part of a pixel. Another such row, as where a line went
+from 1 px to 2, is told on the page's card.
 
-**What's looked at.** Each view is one picture of the whole page, then one of
-the window from every place it scrolls to, down and across, after `open` too:
-what a bar covers in the first, and what a page shows only while it's in sight,
-or as it's scrolled, are in the others. Each goes on from what the last had clear
-of any fixed or sticky bar. The page's clock goes on by 0.6 s at each, for what
-waits for a scroll to end, so further down a clock says more than `time`. What
-never stops moving is held at half its way and at each of its keyframes, a
-picture for each. A page didn't change only if every one of these is the same,
-place by place. Where only the window's differ, the report shows the pair that
-differs most and says how far down it is; where the whole page's do, the
-window's aren't compared, so a page may have changed in more than is outlined.
+Each page's section has the view it shows in `data-screen`, for a tool that
+keeps comments: `home, 390 px, light, 100% text`, the same in every report.
 
-**What can't be vouched for.** Two pictures that look the same are said not to
-have changed only if both are known to be of the page asked for, whole and
-finished. Otherwise each doubt is told beside the view, and its page is
-counted in the first line, on the page and in `text`; `doubted` has them.
-These are doubts:
+**What's looked at.** Each view is one picture of the whole page, to 16,000 px,
+then one of the window at every half of its height going down (less where bars
+cover more than half, so that nothing is under one each time), across too where
+the page is wide, and one more half a window back up from the end, all after
+`open` if there's one. What a bar covers in the first, and what shows only in
+sight or as the page is scrolled, are in the others. The page's clock goes on
+by a minute before these, so that slides that take turns are at the same one
+however long the page took to load, and by 0.6 s at each, for what waits for a
+scroll to end: a clock says more than `time` in them. What never stops moving
+is held at its start, at half its way and at each of its keyframes, a picture
+for each.
+
+"No difference found" means that none of these pictures differs, place by
+place, and that there's no doubt about either side. It isn't a promise that the
+page is the same. Where only the window's pictures differ, the report shows the
+pair that differs most and says how far down it is. Where the whole page's do,
+the window's aren't compared, so more may have changed than is outlined.
+
+**What can't be vouched for.** No difference is said to be found only if both
+sides are known to be of the page asked for, whole and finished. Otherwise each
+doubt is told beside the view, and its page is counted in the first line, on
+the page and in `text`; `doubted` has them. These are doubts:
 
 - something it asked for hadn't come by a picture (after 5 s of waiting as it
-  loads, or at any one place), or failed: a call, a script, a style, a font, a picture; an error in
-  a script; an element with `aria-busy`; what's still moving; a wait that ran
-  out; a check that wasn't made, for whatever reason;
+  loads, or at any one place), or failed: a call, a script, a style, a font, a
+  picture; an error in a script; an element with `aria-busy`; what's still
+  moving; a wait that ran out; a check that wasn't made, for whatever reason;
 - something that came out another way the second time. Each view is looked at
   twice, 3 s longer the second time, so `open` is done twice too. What the
   server makes up, and what's told only on a first visit, need a `mask` or a
@@ -280,7 +288,8 @@ These are doubts:
 - something that showed at first and is in no picture, with nothing in its
   place, such as a message that goes away by itself or at the first scroll;
 - a page on which nothing shows; a place that can't be scrolled to; what's
-  always under a bar; what never stops moving, with more than 8 keyframes;
+  always under a bar; what never stops moving, with more than 8 keyframes, or
+  going by further than can be seen between two of them, as a long line does;
 - a box, a frame or a row that scrolls, since only what shows of it is in the
   picture: to see the rest, add a page whose `open` scrolls it. So is a page
   over 16,000 px, long or wide, which is cut there;
@@ -292,20 +301,26 @@ A doubt that doesn't matter can be taken, with a reason that's listed on the
 page: `accept: [{ doubt: 'still waiting for /listen', reason: 'news as it
 comes' }]`. A string is the whole of one doubt, just as a line of `shoot`'s
 `text` has it after the view, and never a part of one. A RegExp is tried on
-that whole line, its kind too (`failed: /api/me (401)`), so one with an
-address alone takes whatever is said of it. A stream or a long poll whose
-`still waiting for` line is taken as a string isn't waited for; anything else
-is, for up to 5 s. The address is without its query, so taking `/api` lets
-every call to it be, whatever it asks for. A picture taken so may be what the
-page waits for to be loaded.
+that whole line, its kind too (`failed: /api/me (401)`), so one with an address
+alone takes whatever is said of it. A stream or a long poll whose `still
+waiting for` line is taken as a string isn't waited for; anything else is, for
+up to 5 s. The address is without its query, so taking `/api` lets every call
+to it be, whatever it asks for. A picture taken so may be what the page waits
+for to be loaded.
 
 It can't tell:
 
-- what shows only for a press, a pointer or the focus, unless `open` does it:
-  a hover, a tooltip, a `title`, a closed `details`, a menu, an `alert`;
+- what shows only for a press, a pointer or the focus, unless `open` does it: a
+  hover, a tooltip, a `title`, a closed `details`, a menu, an `alert`;
 - what a box cuts off with no way to scroll to it, or a dialog covers;
-- what an SVG animates, or something endless in a closed shadow root, beyond
-  how it was in the pictures;
+- what shows for less than half a window of scrolling, between two pictures;
+- slides that a timer changes, but for the one there; what an SVG animates, but
+  for its start;
+- a closed shadow root: a box in it that scrolls, a bar, and what never stops
+  moving aren't known of, only pictured;
+- text cut off in a field;
+- a canvas that counts its frames, or a clock with seconds, may differ from run
+  to run: mask it;
 - a page that shows the wrong thing at the right address, or an `open` that
   takes both runs to the same wrong one;
 - a request that was aborted, as by the page's own `AbortSignal.timeout`;
@@ -326,17 +341,19 @@ as long as the server took. `Math.random` is seeded, animations (CSS and SVG)
 are held, videos are at their start and reduced motion is asked for. Lazy
 pictures are loaded, and the page is scrolled to its end and back before its
 picture, but not after `open`. The clock is the context's, so give `shoot` a
-context of its own. On a page whose timers go off all the time, such as a
-game, those due within a second of each other may go off together. A page that
-doesn't answer in 30 s is told as not drawn. A view takes about 6 s, mostly
-waiting, and 0.9 s more for each window's height the page is long.
+context of its own. On a page whose timers go off all the time, such as a game,
+those due within a second of each other may go off together. A page that
+doesn't answer in 30 s is told as not drawn.
+
+A view takes about 7 s, and 2 s more for each window's height the page is long,
+so some 40 s at 16,000 px. It's mostly waiting, but a run draws its views one
+after another, as they share the context's clock.
 
 What the server makes up, what counts as it loads and an animated GIF are for
-`mask`, for all pages or one, with a `reason`. It's gray in the pictures,
-isn't compared, nor 2 px round it, and is listed on the page. Mask a box that
-keeps its size, as what's beside it moves with it. What's `not the same twice
-in one run` needs one; to find the rest, shoot one build twice and join the
-two.
+`mask`, for all pages or one, with a `reason`. It's gray in the pictures, isn't
+compared, nor 2 px round it, and is listed on the page. Mask a box that keeps
+its size, as what's beside it moves with it. What's `not the same twice in one
+run` needs one; to find the rest, shoot one build twice and join the two.
 
 Pictures are WebP, without loss or at quality 80, whichever is smaller, one
 pixel to a CSS pixel, with no metadata. They show what the page shows: names,

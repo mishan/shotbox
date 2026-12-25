@@ -19,7 +19,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { reportHtml } from './before-after-html.mjs';
-import { compare, smaller } from './compare-page.mjs';
+import { compare, size, smaller } from './compare-page.mjs';
 import { nameOf } from './shoot.mjs';
 import { verdict } from './verdict.mjs';
 import { fresh, why, within } from './visit.mjs';
@@ -61,23 +61,24 @@ export async function beforeAfter (browser, before, after, {
     const one = async (ask, name, n) =>
     {
         const sides = runs.map((r) => r.views.get(name)), { page, width, theme, textSize } = sides[1] ?? sides[0];
-        /* One that can't be read is as good as not drawn. */
+        const made = async ({ pngs, alike }, what) =>
+        {
+            const all = [];
+            for (const [s, png] of pngs.entries())
+                all.push(s && alike ? all[0] : png && await ask(what, png.toString('base64')).catch(() => null));
+            return all;
+        };
         const both = async (files) =>
         {
-            const pngs = await Promise.all(files.map((file, s) => file ? fs.readFile(path.join(sides[s].dir, file)).catch(() => null) : null)), small = [];
-            const alike = pngs[0]?.equals(pngs[1] ?? Buffer.alloc(0));
-            for (const [s, png] of pngs.entries())
-                small.push(s && alike ? small[0] : png && await ask(smaller, png.toString('base64')).catch(() => null));
-            /* A picture's size, from the PNG's own header. */
-            return { pngs, small, alike, sizes: pngs.map((png, s) => small[s] ? [png.readUInt32BE(16), png.readUInt32BE(20)] : [0, 0]) };
+            const pngs = await Promise.all(files.map((file, s) => file ? fs.readFile(path.join(sides[s].dir, file)).catch(() => null) : null));
+            const pair = { pngs, alike: pngs[0]?.equals(pngs[1] ?? Buffer.alloc(0)) };
+            return { ...pair, sizes: (await made(pair, size)).map((it) => it ?? [0, 0]) };
         };
-        const against = async ({ pngs, small, alike, sizes }, masks) => ({ sizes, ...!small[0] || !small[1] ? null : alike ? { pixels: 0, masked: null }
+        const against = async ({ pngs, alike, sizes }, masks) => ({ sizes, ...!sizes[0][0] || !sizes[1][0] ? null : alike ? { pixels: 0, masked: null }
             : await ask(compare, { ...Object.fromEntries(['before', 'after'].map((side, s) => [side, { png: pngs[s].toString('base64'), masks: masks[s] }])),
                 most: PLACES, cut: sides.some((v) => v.cut) }).catch((e) => ({ why: why(e) })) });
 
         let shown = await both(sides.map((v) => v?.file)), stop = null;
-        const { small } = shown;
-        const known = sides.map((v, s) => v?.failed === null && !small[s] ? { ...v, failed: 'its picture can\'t be read' } : v);
         const found = await against(shown, sides.map((v) => (v?.masks ?? []).flatMap((m) => m.boxes ?? [])));
         let most = found;
         /* What the picture of the whole page doesn't have, the window's may. */
@@ -95,7 +96,9 @@ export async function beforeAfter (browser, before, after, {
             if (stop)
                 stop.count = found.windows.filter((w) => w.pixels > 0).length;
         }
-        const { kind, failed, doubts } = verdict(known, found);
+        /* One that can't be read is as good as not drawn. */
+        const small = await made(shown, smaller);
+        const { kind, failed, doubts } = verdict(sides.map((v, s) => v?.failed === null && !small[s] ? { ...v, failed: 'its picture can\'t be read' } : v), found);
         const view = { kind, page, width, theme, textSize, failed, doubts, pictures: [null, null],
             stop, pixels: most.pixels ?? 0, share: (most.pixels ?? 0) / (width * a.height), places: most.places ?? [], more: most.more ?? 0, rounding: most.rounding ?? [],
             heights: most.sizes.map(([, h]) => h), widths: most.sizes.map(([w]) => w),
@@ -110,9 +113,9 @@ export async function beforeAfter (browser, before, after, {
             return file;
         };
         if (kind === 'same' || kind === 'doubted' && shown.alike)
-            view.pictures.fill(await save(shown.small[1], 'same'));
+            view.pictures.fill(await save(small[1], 'same'));
         else
-            for (const [s, picture] of shown.small.entries())
+            for (const [s, picture] of small.entries())
                 view.pictures[s] = picture && await save(picture, ['before', 'after'][s]);
         return view;
     };
@@ -144,10 +147,14 @@ export async function beforeAfter (browser, before, after, {
     const changed = of('changed').sort((a, b) => Math.round(1000 * b.share) - Math.round(1000 * a.share));
     const pages = (list) => new Set(list.map((v) => v.page)).size;
 
-    await fs.writeFile(path.join(out, 'index.html'),
+    /* There whole, or not at all. */
+    const index = path.join(out, 'index.html');
+    await fs.writeFile(`${index}.part`,
         reportHtml({ title, versions, date, changed, same, missing, doubted, bytes, pages: pages(views), time: runs[0].settings.time,
             accepted: a.accept.map((a) =>
                 ({ ...a, views: names.filter((name) => runs.some((r) => r.views.get(name)?.accepted?.includes(a.doubt))).length })) }));
+
+    await fs.rename(`${index}.part`, index);
 
     const text = [
         `${pages(changed)} of ${pages(views)} pages changed, in ${changed.length} of ${views.length} views; ${missing.length} not drawn on both sides${doubted.length ? `; ${pages(doubted)} can't be vouched for, in ${doubted.length} views` : ''}`,
@@ -155,5 +162,5 @@ export async function beforeAfter (browser, before, after, {
         ...changed.map((v) => `  ${nameOf(v)}: ${Math.ceil(100 * v.share)}% of a screen, most at ${v.places[0].x},${v.places[0].after.y}${v.stop ? ` of the window, scrolled to ${v.stop.x},${v.stop.y}` : ''}`),
         ...doubted.flatMap((v) => v.doubts.map(({ side, doubt }) => `  ${nameOf(v)}: in doubt: ${side === null ? '' : `${['before', 'after'][side]}: `}${doubt}`)),
     ].join('\n');
-    return { changed, same, missing, doubted, bytes, ms: Date.now() - start, index: path.join(out, 'index.html'), text };
+    return { changed, same, missing, doubted, bytes, ms: Date.now() - start, index, text };
 }

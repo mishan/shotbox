@@ -3676,11 +3676,16 @@ fi
 #: part mutate
 browser mutate "mutated, in a browser"
 
+#: part before-after
+browser before-after "before and after, in a browser"
+
+#: part before-after-pages
+browser before-after-pages "before and after, page by page, in a browser"
+
 #: part browser
 browser browser "browser helpers"
 browser layout "layout, in a browser"
 browser sweep "sweep, in a browser"
-browser before-after "before and after, in a browser"
 browser taps "taps, in a browser"
 # wait idle and a browser: Chromium answers, but its page can't be asked,
 # and that's said: by its document with --a11y, by its child processes
