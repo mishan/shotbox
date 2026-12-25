@@ -236,7 +236,9 @@ const { text, index } = await beforeAfter(browser, 'before', 'after', {
 builds needn't run at once, or on one day; on one machine, though, or the
 fonts differ. `beforeAfter` makes `before-after/index.html` of two such
 folders, with its pictures beside it. It asks nothing of the network, so the
-folder can be zipped, or put on any static server.
+folder can be zipped, or put on any static server. `out` must be new each run:
+`sweep` replaces its own `out/crops`, but these refuse a folder with anything
+in it.
 
 The page has what couldn't be drawn on both sides at the top, a new page and
 one that's gone among it, then what can't be vouched for, then each page that
@@ -249,26 +251,36 @@ a single row of the background more or less, which is how a browser rounds
 what moved by a part of a pixel. Another such row, as where a line went from
 1 px to 2, is told on the page's card.
 
+**What's looked at.** Each view is one picture of the whole page, then one of
+the window from every place it scrolls to, down and across, after `open` too:
+what a bar covers in the first, and what a page shows only while it's in sight,
+or as it's scrolled, are in the others. Each goes on from what the last had clear
+of any fixed or sticky bar. The page's clock goes on by 0.6 s at each, for what
+waits for a scroll to end, so further down a clock says more than `time`. What
+never stops moving is held at half its way and at each of its keyframes, a
+picture for each. A page didn't change only if every one of these is the same,
+place by place. Where only the window's differ, the report shows the pair that
+differs most and says how far down it is; where the whole page's do, the
+window's aren't compared, so a page may have changed in more than is outlined.
+
 **What can't be vouched for.** Two pictures that look the same are said not to
 have changed only if both are known to be of the page asked for, whole and
 finished. Otherwise each doubt is told beside the view, and its page is
 counted in the first line, on the page and in `text`; `doubted` has them.
 These are doubts:
 
-- something it asked for hadn't come by the picture (after 5 s of waiting in
-  all), or failed: a call, a script, a style, a font, a picture; an error in
+- something it asked for hadn't come by a picture (after 5 s of waiting as it
+  loads, or at any one place), or failed: a call, a script, a style, a font, a picture; an error in
   a script; an element with `aria-busy`; what's still moving; a wait that ran
   out; a check that wasn't made, for whatever reason;
 - something that came out another way the second time. Each view is looked at
   twice, 3 s longer the second time, so `open` is done twice too. What the
   server makes up, and what's told only on a first visit, need a `mask` or a
   context that has been there;
-- something that shows, or is asked for, only while it's near the window, such
-  as a list with only the rows in sight or a part that fades out again: give
-  it a page whose `open` scrolls to it. Once a picture is taken the page is
-  looked at from every place it scrolls to, for what the picture hasn't;
-- something that showed at first and is gone by the picture, with nothing in
-  its place;
+- something that showed at first and is in no picture, with nothing in its
+  place, such as a message that goes away by itself or at the first scroll;
+- a page on which nothing shows; a place that can't be scrolled to; what's
+  always under a bar; what never stops moving, with more than 8 keyframes;
 - a box, a frame or a row that scrolls, since only what shows of it is in the
   picture: to see the rest, add a page whose `open` scrolls it. So is a page
   over 16,000 px, long or wide, which is cut there;
@@ -283,13 +295,17 @@ comes' }]`. A string is the whole of one doubt, just as a line of `shoot`'s
 that whole line, its kind too (`failed: /api/me (401)`), so one with an
 address alone takes whatever is said of it. A stream or a long poll whose
 `still waiting for` line is taken as a string isn't waited for; anything else
-is, for up to 5 s each time the page is looked at. The address is without its
-query, so taking `/api` lets every call to it be, whatever it asks for. A
-picture taken so may be what the page waits for to be loaded.
+is, for up to 5 s. The address is without its query, so taking `/api` lets
+every call to it be, whatever it asks for. A picture taken so may be what the
+page waits for to be loaded.
 
 It can't tell:
 
-- what a box cuts off with no way to scroll to it;
+- what shows only for a press, a pointer or the focus, unless `open` does it:
+  a hover, a tooltip, a `title`, a closed `details`, a menu, an `alert`;
+- what a box cuts off with no way to scroll to it, or a dialog covers;
+- what an SVG animates, or something endless in a closed shadow root, beyond
+  how it was in the pictures;
 - a page that shows the wrong thing at the right address, or an `open` that
   takes both runs to the same wrong one;
 - a request that was aborted, as by the page's own `AbortSignal.timeout`;
@@ -299,12 +315,11 @@ It can't tell:
 - two runs against one build by mistake.
 
 Runs with another `time`, `height`, `accept` or browser, or the same folder
-twice, are refused. So is an `out` with anything in it, by `shoot` too: neither
-deletes or writes over what it didn't make.
+twice, are refused.
 
 **What moves by itself.** The page's clock starts a minute before `time` (noon
 on January 1, 2026) as it loads, and is put on to `time`, its timers going off
-in their turn, and stopped for the picture; `null` leaves it alone. So a clock
+in their turn, and stopped for the pictures; `null` leaves it alone. So a clock
 says the same in each run, and a message that goes away by itself is gone, but
 a time written as the page loads, or what `setInterval` counts, can differ by
 as long as the server took. `Math.random` is seeded, animations (CSS and SVG)
@@ -314,7 +329,7 @@ picture, but not after `open`. The clock is the context's, so give `shoot` a
 context of its own. On a page whose timers go off all the time, such as a
 game, those due within a second of each other may go off together. A page that
 doesn't answer in 30 s is told as not drawn. A view takes about 6 s, mostly
-waiting.
+waiting, and 0.9 s more for each window's height the page is long.
 
 What the server makes up, what counts as it loads and an animated GIF are for
 `mask`, for all pages or one, with a `reason`. It's gray in the pictures,

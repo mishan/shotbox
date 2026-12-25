@@ -45,10 +45,12 @@ export interface ShootOptions
     textSizes?: readonly number[];
     mask?: readonly Mask[];
     accept?: readonly Accept[];
-    /** What the page's clock says in every picture, the same for both runs:
-        2026-01-01T12:00:00Z. `null` leaves the clock alone. */
+    /** What the page's clock says in the picture of the whole page, the same
+        for both runs: 2026-01-01T12:00:00Z. `null` leaves the clock alone. */
     time?: string | number | Date | null;
 }
+
+export interface ShotBox { x: number; y: number; width: number; height: number }
 
 export interface ShotView extends SweepView
 {
@@ -59,12 +61,14 @@ export interface ShotView extends SweepView
     failed: string | null;
     /** Longer than a picture can be. */
     cut: boolean;
-    masks: (Mask & { boxes: { x: number; y: number; width: number; height: number }[] })[];
-    /** Why the picture may not be of the whole page, finished: something still
-        asked for or failed, a box that scrolls, still moving, cut short,
-        another picture the second time. */
-    doubts: string[];
-    /** The same by what was looked at: a check that isn't here wasn't made. */
+    masks: (Mask & { boxes: ShotBox[] })[];
+    /** The window from each place the page scrolls to, once for each `part' of
+        what never stops moving, and what's masked in it, by mask. */
+    windows: { x: number; y: number; part: number; file: string; boxes: ShotBox[][] }[];
+    /** Why the pictures may not be of the whole page, finished, by what was
+        looked at: something still asked for or failed, a box that scrolls, still
+        moving, cut short, another picture the second time. A check that isn't
+        here wasn't made. */
     checks: Record<string, string[]>;
     /** Those of `accept` that were of use here. */
     accepted: string[];
@@ -81,8 +85,8 @@ export interface Shoot
     text: string;
 }
 
-/** A picture of each page at each width, theme and text size, for
-    beforeAfter(). Each view is looked at twice, so `open` is done twice. It
+/** A picture of each page at each width, theme and text size, and of its window
+    from each place it scrolls to, for beforeAfter(). Each view is looked at twice, so `open` is done twice. It
     sets the context's clock, so give it one of its own. */
 export function shoot (context: BrowserContext, pages: readonly ShootPage[],
                        options: ShootOptions): Promise<Shoot>;

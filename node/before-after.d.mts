@@ -26,6 +26,9 @@ export interface ComparedView extends SweepView
     failed: [string | null, string | null];
     /** In `out`. */
     pictures: [string | null, string | null];
+    /** Where the window was scrolled to in the `pictures`, for a change that the
+        picture of the whole page doesn't have, and how many such there are. */
+    stop: { x: number; y: number; count: number } | null;
     pixels: number;
     /** `pixels` against one screen, the window's width by its height. */
     share: number;

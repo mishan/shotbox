@@ -135,10 +135,11 @@ export const enlarged = async ({ page, chrome }, view) =>
 };
 
 /* The page of a view, loaded, still and, if it's to be, opened. Throws if it
-   isn't the page asked for, and gives what throws if it's no longer that. With
-   `quiet', which waits for the network, a picture that never comes doesn't
+   isn't the page asked for, and gives what throws if it's no longer that.
+   `left' is called once the last page has gone, whose doings aren't this one's.
+   With `quiet', which waits for the network, a picture that never comes doesn't
    keep the rest from being looked at. */
-export const load = async (tab, p, view, height, quiet = null) =>
+export const load = async (tab, p, view, height, quiet = null, left = () => {}) =>
 {
     const { page } = tab, { width, theme } = view;
 
@@ -148,6 +149,7 @@ export const load = async (tab, p, view, height, quiet = null) =>
 
     /* From elsewhere, or an address with a # in it wouldn't load again. */
     await page.goto('about:blank', { timeout: ANSWER_MS });
+    left();
     const answer = await page.goto(p.url, { waitUntil: quiet ? 'domcontentloaded' : 'load', timeout: ANSWER_MS });
     let first = answer?.request();
     while (first?.redirectedFrom())

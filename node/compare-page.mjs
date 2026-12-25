@@ -231,6 +231,15 @@ export const compare = async ({ before, after, most, cut = false }) =>
     return { pixels, rounding: rounding.map((n) => found.rows[n].find((y) => y >= 0)), masked: half && { x: half[0], y: half[1], width: half[2] - half[0] + 1, height: half[3] - half[1] + 1 }, places: places.slice(0, most), more: Math.max(0, places.length - most) };
 };
 
+/* Whether a PNG is of one color. */
+export const blank = async (png) =>
+{
+    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const at = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true });
+    at.drawImage(picture, 0, 0);
+    return new Uint32Array(at.getImageData(0, 0, picture.width, picture.height).data.buffer).every((p, _, all) => p === all[0]);
+};
+
 /* A PNG as the smaller of a WebP without loss and one of quality 80, in
    base64, without the color profile Chromium adds; or the PNG again where a
    browser writes no WebP. */

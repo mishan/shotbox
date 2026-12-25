@@ -20,7 +20,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { compare } from './compare-page.mjs';
+import { blank, compare } from './compare-page.mjs';
 import { network, sum } from './doubts.mjs';
 import { SEED } from './frames.mjs';
 import { eyes } from './look-page.mjs';
@@ -46,8 +46,24 @@ const LINGER_MS = 3000;
 /* From when a page's clock starts to when its picture is taken: longer than
    a page takes to load, or its clock would be past it. */
 const LOAD_MS = 60000;
+/* How far the page's clock goes on at each place it's scrolled to: longer than
+   what waits for a scroll to end does, half a second mostly. */
+const STOP_MS = 600;
+/* More than a frame. */
+const LAST_MS = 20;
+/* Pictures of one place, for what never stops moving. */
+const PARTS = 8;
 
 export const nameOf = (v) => `${v.page} at ${v.width} px, ${v.theme}, ${v.textSize}% text`;
+
+/* A stopped clock so far on, all that's due in its turn, but for the last of it
+   at the very end: a page that draws in each frame has its frames elsewhere in
+   the second each time. */
+const pass = async (of, ms) =>
+{
+    await within(of.clock.runFor(ms - LAST_MS));
+    await within(of.clock.fastForward(LAST_MS));
+};
 
 /* The frames that show, but for those under a mask, which is measured from the
    top of the page and not of the window. */
@@ -133,19 +149,24 @@ export async function shoot (context, pages, {
         return network(page, accept);
     });
 
-    /* What differs between two pictures, to be told as `kind'. */
-    const apart = async (of, kind, before, after) =>
+    /* What a page of nobody's makes of a picture. */
+    const ask = async (of, what, about) =>
     {
         const page = await within(of.newPage());
         try
         {
-            const { places } = await within(page.evaluate(compare, { before, after, most: 3 }));
-            return places.map((p) => [kind, `${p.width} x ${p.after.height} px at ${p.x},${p.after.y}`]);
+            return await within(page.evaluate(what, about));
         }
         finally
         {
             await within(page.close());
         }
+    };
+    /* What differs between two pictures, to be told as `kind'. */
+    const apart = async (of, kind, before, after) =>
+    {
+        const { places } = await ask(of, compare, { before, after, most: 3 });
+        return places.map((p) => [kind, `${p.width} x ${p.after.height} px at ${p.x},${p.after.y}`]);
     };
     const side = (png, masks) => ({ png: png.toString('base64'), masks });
 
@@ -208,7 +229,7 @@ export async function shoot (context, pages, {
 
     /* The page's clock to `time' and stopped there, by way of all it has set
        for the time between. */
-    const pass = async (of, page, net) =>
+    const wind = async (of, page, net) =>
     {
         const stop = until - STEPS * STEP_MS, start = Date.now();
         /* A time gone by stops it where it is. What it says to that is no fault. */
@@ -235,9 +256,86 @@ export async function shoot (context, pages, {
         for (let n = 0; n < STEPS; n++)
         {
             net.asked();
-            await within(of.clock.runFor(STEP_MS));
+            await pass(of, STEP_MS);
             await net.quiet(ASKED_MS / 2);
         }
+    };
+
+    /* A picture of the window from everywhere the page scrolls to, each a while
+       after it came there, and what's told of the page there by `whole'. Each
+       goes on from what the last had clear of any bar. */
+    const stops = async (of, { page, more: net }, view, see, masks, whole) =>
+    {
+        const windows = [], doubts = [];
+        let gone = 0;
+        const stand = async (x, y) =>
+        {
+            net.asked();
+            net.again();
+            await within(see.evaluate((e, [x, y]) => e.go(x, y), [x, y]));
+            let asked;
+            for (let n = 0; n < STEPS && (!n || asked.size); n++)
+            {
+                if (until === null)
+                    await new Promise((ok) => setTimeout(ok, STOP_MS));
+                else
+                    await pass(of, STOP_MS);
+                gone += STOP_MS;
+                await within(see.evaluate((e) => e.frames()));
+                await net.quiet(ASKED_MS / 2);
+                asked = net.asked();
+            }
+            return { ...await within(see.evaluate((e) => e.stand())), asked };
+        };
+        const draw = async ({ x, y, asked }) =>
+        {
+            let parts = [0];
+            for (let n = 0; n < parts.length; n++)
+            {
+                const all = [await within(see.evaluate((e, part) => e.hold(part), parts[n]))];
+                for (const f of page.frames().slice(1))
+                    all.push(await inFrame(f.evaluateHandle(eyes).then((e) => e.evaluate((e, part) => e.hold(part), parts[n])).catch(() => null)) ?? []);
+                if (!n)
+                    parts = [...new Set(all.flat())].sort((p, q) => p - q);
+                if (parts.length > PARTS)
+                    doubts.push(['it moves without end, in more ways than were looked at:', `${parts.splice(PARTS).length + PARTS}`]);
+                const hidden = [];
+                for (const { selector } of masks)
+                    hidden.push(await boxes(page, selector));
+                if (!n)
+                    await whole(hidden.flat());
+                const png = await net.during(asked, () => within(page.screenshot({ scale: 'css', caret: 'hide',
+                    mask: masks.map((m) => page.locator(m.selector)), maskColor: '#888' })));
+                windows.push({ x, y, part: parts[n], png, boxes: hidden.map((all) => all.map((b) => ({ ...b, x: b.x - x, y: b.y - y }))) });
+            }
+        };
+
+        for (let x = 0, wide = 1; x < Math.min(wide, TALLEST); x += view.width)
+            for (let clear = 0, top = 0, tall = 1; clear < Math.min(tall, TALLEST);)
+            {
+                let at = await stand(x, Math.max(0, clear - top));
+                /* A bar that has come since may cover more. */
+                for (let n = 0; n < 2 && at.y && at.y + at.top > clear + 1; n++)
+                    at = await stand(x, Math.max(0, clear - at.top));
+                ({ top, tall, wide } = at);
+                await draw(at);
+                const end = at.y + height >= tall - 1, far = Math.min(x, Math.max(0, wide - view.width));
+                if (Math.abs(at.x - far) > 1 || at.y && at.y + at.top > clear + 1 || at.y + height <= clear)
+                {
+                    doubts.push(['it could not be scrolled to', `${x},${clear}`]);
+                    break;
+                }
+                if (end)
+                    break;
+                const least = clear + height / 4;
+                clear = at.y + height - at.foot;
+                if (clear < least)
+                {
+                    doubts.push(['some of it is always under', at.by]);
+                    clear = least;
+                }
+            }
+        return { windows, doubts, gone };
     };
 
     const look = async (view, p, linger) =>
@@ -245,13 +343,12 @@ export async function shoot (context, pages, {
         const of = p.context ?? context, tab = await open.of(of), { page, more: net } = tab, checks = {};
         const check = async (name, how) => { checks[name] = await how(); };
 
-        net.clear();
         if (until !== null)
         {
             await within(of.clock.install({ time: until - LOAD_MS }));
             await within(of.clock.resume());
         }
-        const arrived = await load(tab, p, view, height, () => net.quiet());
+        const arrived = await load(tab, p, view, height, () => net.quiet(), net.clear);
         const eyesOf = (frame, scroll) => within(frame.evaluateHandle(eyes).then(async (e) => { await e.evaluate((e, scroll) => e.wake(scroll), scroll); return e; }));
         let see = await eyesOf(page, !p.open);
         for (const f of page.frames().slice(1))
@@ -260,16 +357,10 @@ export async function shoot (context, pages, {
             await new Promise((ok) => setTimeout(ok, linger));
         await net.quiet(ASKED_MS);
         if (until !== null)
-            await pass(of, page, net);
+            await wind(of, page, net);
 
         const masks = [...mask, ...p.mask ?? []], covered = [], asked = net.asked();
-        net.mark(until === null ? [] : asked);
-        const png = await picture(of, tab, view, masks, check);
-        await check('clock', async () =>
-        {
-            const now = until === null ? null : await within(page.evaluate(() => Date.now()));
-            return now === until ? [] : [['its clock was off by', `${now - until} ms`]];
-        });
+        const png = await net.during(until === null ? [] : asked, () => picture(of, tab, view, masks, check));
         await check('masks', async () =>
         {
             for (const { selector, reason } of masks)
@@ -286,36 +377,48 @@ export async function shoot (context, pages, {
             await within(see.evaluate((e) => e.rest()));
             return [[NOTHING, 'what showed before the page left for another']];
         });
-        const parts = [];
-        await check('contents', async () =>
+        const parts = [], told = { contents: [], frames: [] };
+        const whole = async (hidden) =>
         {
-            const found = await within(see.evaluate((e, o) => e.inspect(o), { masks: hidden, inner: false }));
-            parts.push(...found);
-            return found.filter(([kind]) => !PICTURE.test(kind));
-        });
-        await check('frames', async () =>
-        {
-            const found = [];
+            const found = { contents: await within(see.evaluate((e, o) => e.inspect(o), { masks: hidden, inner: false })), frames: [] };
             for (const f of await framesIn(page, hidden))
-                found.push(...await inFrame(f.evaluateHandle(eyes).then((e) => e.evaluate((e, o) => e.inspect(o), { masks: [], inner: true }))) ?? [[NOTHING, 'a frame']]);
-            parts.push(...found);
-            return found.filter(([kind]) => !PICTURE.test(kind));
+                found.frames.push(...await inFrame(f.evaluateHandle(eyes).then((e) => e.evaluate((e, o) => e.inspect(o), { masks: [], inner: true }))) ?? [[NOTHING, 'a frame']]);
+            for (const [name, list] of Object.entries(found))
+            {
+                parts.push(...list);
+                told[name].push(...list.filter(([kind]) => !PICTURE.test(kind)));
+            }
+        };
+        await whole(hidden);
+        const { windows, doubts, gone } = await stops(of, tab, view, see, masks, whole);
+        await check('contents', async () => [...told.contents, ...await ask(of, blank, png.toString('base64')) === false ? [] : [['nothing shows on it']]]);
+        await check('frames', () => told.frames);
+        await check('scroll', async () => [...lost, ...doubts, ...await within(see.evaluate((e, masks) => e.gone(masks), hidden))]);
+        await check('clock', async () =>
+        {
+            const off = until === null ? 0 : await within(page.evaluate(() => Date.now())) - until - gone;
+            return off === 0 ? [] : [['its clock was off by', `${off} ms`]];
         });
         await check('network', () => net.doubts({ broken: parts.filter(([kind]) => kind === 'failed').map(([, url]) => url),
             unloaded: parts.filter(([kind]) => kind === 'not loaded').map(([, url]) => url) }));
         /* After those, or a page that left meanwhile would be taken for this one. */
         await check('address', () => { arrived(); return []; });
         const at = new URL(page.url()).pathname;
-        /* Last, as it may close what was opened. */
-        await check('scroll', async () =>
-        {
-            const before = net.ever();
-            const found = await within(see.evaluate((e, o) => e.scan(o), { masks: hidden, most: TALLEST }));
-            return [...lost, ...found, ...net.ever().filter((what) => !before.includes(what)).map((what) => ['asked for only as it was scrolled:', what])];
-        });
         if (!context.browser())
             agent ??= await within(page.evaluate(() => navigator.userAgent));
-        return { of, png, masks: covered, hidden, checks, path: at };
+        return { of, png, windows, masks: covered, hidden, checks, path: at };
+    };
+
+    /* What the window had another time, if the whole page had the same. */
+    const twice = async (first, again) =>
+    {
+        const TWICE = 'not the same twice in one run, scrolled to', places = ({ windows }) => windows.map(({ x, y, part, boxes }) => [x, y, part, boxes]);
+        if (!isDeepStrictEqual(places(first), places(again)))
+            return [['not the same twice in one run:', 'where it scrolls to, or was masked there']];
+        for (const [n, { x, y, png, boxes }] of first.windows.entries())
+            if (!png.equals(again.windows[n].png))
+                return apart(first.of, `${TWICE} ${x},${y}:`, ...[png, again.windows[n].png].map((png) => side(png, boxes.flat())));
+        return [];
     };
 
     const visit = async (view, p) =>
@@ -327,6 +430,7 @@ export async function shoot (context, pages, {
         checks.twice = [
             ...alike ? [] : [[TWICE, 'where it was masked']],
             ...alike && first.png.equals(again.png) ? [] : await apart(first.of, TWICE, ...[first, again].map((l) => side(l.png, l.hidden))),
+            ...await twice(first, again),
             ...first.path === again.path ? [] : [[TWICE, `${first.path}, and then ${again.path}`]]];
 
         const taken = new Set();
@@ -337,18 +441,22 @@ export async function shoot (context, pages, {
             return [name, lines];
         }));
         view.masks = first.masks;
-        view.doubts = doubtsOf(view);
         view.accepted = [...taken].map(({ doubt }) => `${doubt}`);
         view.path = first.path;
         view.file = `pictures/${views.length}.png`;
         await fs.writeFile(path.join(out, view.file), first.png);
+        for (const [n, { png, ...at }] of first.windows.entries())
+        {
+            view.windows.push({ ...at, file: `pictures/${views.length}-${n + 1}.png` });
+            await fs.writeFile(path.join(out, view.windows[n].file), png);
+        }
     };
 
     try
     {
         for (const [p, at] of viewsOf(pages, { widths, themes, textSizes }))
         {
-            const view = { ...at, height, file: null, failed: null, cut: false, masks: [], doubts: [], checks: {}, accepted: [], path: null };
+            const view = { ...at, height, file: null, failed: null, cut: false, masks: [], windows: [], checks: {}, accepted: [], path: null };
             views.push(view);
             await visit(view, p).catch(async (e) =>
             {
@@ -369,11 +477,11 @@ export async function shoot (context, pages, {
         settings: { time: until === null ? null : new Date(until).toISOString(), height, browser: browser ? `${browser.browserType().name()} ${browser.version()}` : agent ?? 'not known' },
         accept: accept.map(({ doubt, reason }) => ({ doubt: `${doubt}`, reason })), views }, null, 1)}\n`);
 
-    const failed = views.filter((v) => v.failed), unsure = views.filter((v) => v.doubts.length), ms = Date.now() - start;
+    const failed = views.filter((v) => v.failed), unsure = views.filter((v) => !v.failed && doubtsOf(v).length), ms = Date.now() - start;
     const text = [
         `${views.length - failed.length} of ${views.length} views drawn in ${Math.round(ms / 1000)} s${unsure.length ? `, ${unsure.length} in doubt` : ''}`,
         ...failed.map((v) => `  ${nameOf(v)}: ${v.failed}`),
-        ...views.flatMap((v) => v.doubts.map((n) => `  ${nameOf(v)}: ${n}`)),
+        ...unsure.flatMap((v) => doubtsOf(v).map((n) => `  ${nameOf(v)}: ${n}`)),
     ].join('\n');
     return { views, failed, ms, text };
 }

@@ -62,24 +62,43 @@ export async function beforeAfter (browser, before, after, {
     {
         const sides = runs.map((r) => r.views.get(name)), { page, width, theme, textSize } = sides[1] ?? sides[0];
         /* One that can't be read is as good as not drawn. */
-        const pngs = await Promise.all(sides.map((v) => v?.file ? fs.readFile(path.join(v.dir, v.file)).catch(() => null) : null));
-        const alike = pngs[0]?.equals(pngs[1] ?? Buffer.alloc(0)), small = [];
-        for (const [s, png] of pngs.entries())
-            small.push(s && alike ? small[0] : png && await ask(smaller, png.toString('base64')).catch(() => null));
-        const known = sides.map((v, s) => v?.failed === null && !small[s] ? { ...v, failed: 'its picture can\'t be read' } : v);
-        /* A picture's size, from the PNG's own header. */
-        const sizes = pngs.map((png, s) => small[s] ? [png.readUInt32BE(16), png.readUInt32BE(20)] : [0, 0]);
-        const masks = sides.map((v) => (v?.masks ?? []).flatMap((m) => m.boxes ?? []));
+        const both = async (files) =>
+        {
+            const pngs = await Promise.all(files.map((file, s) => file ? fs.readFile(path.join(sides[s].dir, file)).catch(() => null) : null)), small = [];
+            const alike = pngs[0]?.equals(pngs[1] ?? Buffer.alloc(0));
+            for (const [s, png] of pngs.entries())
+                small.push(s && alike ? small[0] : png && await ask(smaller, png.toString('base64')).catch(() => null));
+            /* A picture's size, from the PNG's own header. */
+            return { pngs, small, alike, sizes: pngs.map((png, s) => small[s] ? [png.readUInt32BE(16), png.readUInt32BE(20)] : [0, 0]) };
+        };
+        const against = async ({ pngs, small, alike, sizes }, masks) => ({ sizes, ...!small[0] || !small[1] ? null : alike ? { pixels: 0, masked: null }
+            : await ask(compare, { ...Object.fromEntries(['before', 'after'].map((side, s) => [side, { png: pngs[s].toString('base64'), masks: masks[s] }])),
+                most: PLACES, cut: sides.some((v) => v.cut) }).catch((e) => ({ why: why(e) })) });
 
-        let found = null;
-        if (small[0] && small[1])
-            found = alike ? { pixels: 0, masked: null }
-                : await ask(compare, { ...Object.fromEntries(['before', 'after'].map((side, s) => [side, { png: pngs[s].toString('base64'), masks: masks[s] }])),
-                    most: PLACES, cut: sides.some((v) => v.cut) }).catch((e) => ({ why: why(e) }));
-        const { kind, failed, doubts } = verdict(known, { ...found, sizes });
+        let shown = await both(sides.map((v) => v?.file)), stop = null;
+        const { small } = shown;
+        const known = sides.map((v, s) => v?.failed === null && !small[s] ? { ...v, failed: 'its picture can\'t be read' } : v);
+        const found = await against(shown, sides.map((v) => (v?.masks ?? []).flatMap((m) => m.boxes ?? [])));
+        let most = found;
+        /* What the picture of the whole page doesn't have, the window's may. */
+        if (found.pixels === 0)
+        {
+            const windows = sides.map((v) => Array.isArray(v.windows) ? v.windows : []);
+            found.windows = [];
+            for (const [n, { x, y }] of windows[0].entries())
+            {
+                const pair = await both(windows.map((all) => all[n]?.file)), its = await against(pair, windows.map((all) => all[n]?.boxes?.flat() ?? []));
+                found.windows.push(its);
+                if (its.pixels > most.pixels)
+                    [shown, most, stop] = [pair, its, { x, y }];
+            }
+            if (stop)
+                stop.count = found.windows.filter((w) => w.pixels > 0).length;
+        }
+        const { kind, failed, doubts } = verdict(known, found);
         const view = { kind, page, width, theme, textSize, failed, doubts, pictures: [null, null],
-            pixels: found?.pixels ?? 0, share: (found?.pixels ?? 0) / (width * a.height), places: found?.places ?? [], more: found?.more ?? 0, rounding: found?.rounding ?? [],
-            heights: sizes.map(([, h]) => h), widths: sizes.map(([w]) => w),
+            stop, pixels: most.pixels ?? 0, share: (most.pixels ?? 0) / (width * a.height), places: most.places ?? [], more: most.more ?? 0, rounding: most.rounding ?? [],
+            heights: most.sizes.map(([, h]) => h), widths: most.sizes.map(([w]) => w),
             masks: [...new Map(sides.flatMap((v) => v?.masks ?? []).map((m) => [m.selector, m])).values()].map(({ selector, reason }) => ({ selector, reason,
                 counts: sides.map((v) => v?.masks?.find((m) => m.selector === selector)?.boxes?.length ?? 0) })) };
 
@@ -90,10 +109,10 @@ export async function beforeAfter (browser, before, after, {
             bytes += body.length;
             return file;
         };
-        if (kind === 'same' || kind === 'doubted' && alike)
-            view.pictures.fill(await save(small[1], 'same'));
+        if (kind === 'same' || kind === 'doubted' && shown.alike)
+            view.pictures.fill(await save(shown.small[1], 'same'));
         else
-            for (const [s, picture] of small.entries())
+            for (const [s, picture] of shown.small.entries())
                 view.pictures[s] = picture && await save(picture, ['before', 'after'][s]);
         return view;
     };
@@ -133,7 +152,7 @@ export async function beforeAfter (browser, before, after, {
     const text = [
         `${pages(changed)} of ${pages(views)} pages changed, in ${changed.length} of ${views.length} views; ${missing.length} not drawn on both sides${doubted.length ? `; ${pages(doubted)} can't be vouched for, in ${doubted.length} views` : ''}`,
         ...missing.map((v) => `  ${nameOf(v)}: ${v.failed.map((f, s) => f && `${['before', 'after'][s]}: ${f}`).filter(Boolean).join('; ')}`),
-        ...changed.map((v) => `  ${nameOf(v)}: ${Math.ceil(100 * v.share)}% of a screen, most at ${v.places[0].x},${v.places[0].after.y}`),
+        ...changed.map((v) => `  ${nameOf(v)}: ${Math.ceil(100 * v.share)}% of a screen, most at ${v.places[0].x},${v.places[0].after.y}${v.stop ? ` of the window, scrolled to ${v.stop.x},${v.stop.y}` : ''}`),
         ...doubted.flatMap((v) => v.doubts.map(({ side, doubt }) => `  ${nameOf(v)}: in doubt: ${side === null ? '' : `${['before', 'after'][side]}: `}${doubt}`)),
     ].join('\n');
     return { changed, same, missing, doubted, bytes, ms: Date.now() - start, index: path.join(out, 'index.html'), text };

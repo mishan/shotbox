@@ -39,8 +39,8 @@ const parsed = (url) =>
    failing, or a RegExp, says nothing of not waiting. */
 export const network = (page, accept) =>
 {
-    const out = new Map(), failed = new Map(), errors = new Set();
-    let during = null, last = 0, left = MOST_MS, asked = new Set(), ever = new Set(), spent = false;
+    const out = new Map(), failed = new Map(), errors = new Set(), missed = new Set();
+    let taking = false, last = 0, left = MOST_MS, asked = new Set(), spent = false;
     const name = (url) =>
     {
         const at = parsed(url), here = parsed(page.url());
@@ -65,9 +65,10 @@ export const network = (page, accept) =>
             return;
         stir(name(r.url()));
         out.set(r, name(r.url()));
-        asked.add(name(r.url()));
-        ever.add(name(r.url()));
-        during?.add(name(r.url()));
+        if (!known(name(r.url())))
+            asked.add(name(r.url()));
+        if (taking)
+            missed.add(name(r.url()));
     });
     page.on('response', (r) =>
     {
@@ -92,7 +93,7 @@ export const network = (page, accept) =>
                 if (!failed.has(name(url)))
                     failed.set(name(url), 'no picture');
             return [
-                ...[...during, ...unloaded.map(name)].map((what) => [WAITING, what]),
+                ...[...missed, ...unloaded.map(name)].map((what) => [WAITING, what]),
                 ...spent ? [['still busy with the network', `after ${MOST_MS / 1000} s`]] : [],
                 ...[...failed].map(([what, how]) => ['failed:', `${what} (${how})`]),
                 ...[...errors].map((what) => ['an error in its script:', what]),
@@ -100,8 +101,7 @@ export const network = (page, accept) =>
         },
         clear ()
         {
-            [out, failed, errors, asked, ever].forEach((s) => s.clear());
-            during = null;
+            [out, failed, errors, asked, missed].forEach((s) => s.clear());
             left = MOST_MS;
             spent = false;
         },
@@ -117,6 +117,8 @@ export const network = (page, accept) =>
             /* To see that it's still is no wait. */
             left -= Math.max(0, Date.now() - start - still);
         },
+        /* As long to wait again, but not for what never ends. */
+        again () { left = spent ? 0 : MOST_MS; },
         /* What's been asked for since the last call. */
         asked ()
         {
@@ -124,12 +126,22 @@ export const network = (page, accept) =>
             asked = new Set();
             return all;
         },
-        /* What's been asked for at all, but for what isn't waited for. */
-        ever: () => [...ever].filter((what) => !known(what)),
-        /* What's out from here on, however briefly, and what's `still' being
-           asked for: a picture taken in the meantime may be from before it
-           came. */
-        mark (still) { during = new Set([...still, ...out.values()]); },
+        /* A picture taken while anything's out, however briefly, or `still' being
+           asked for, may be from before it came. */
+        async during (still, take)
+        {
+            for (const what of [...still, ...out.values()])
+                missed.add(what);
+            taking = true;
+            try
+            {
+                return await take();
+            }
+            finally
+            {
+                taking = false;
+            }
+        },
     };
 };
 

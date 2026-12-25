@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 
 import { beforeAfter, layout, sealed, shoot } from '../node/index.mjs';
 import { compare } from '../node/compare-page.mjs';
+import { doubtsOf } from '../node/verdict.mjs';
 
 let chromium = null, why = false;
 
@@ -85,13 +86,11 @@ const spread = async (site, options, names, more) =>
     await fs.mkdir(path.join(out, 'pictures'), { recursive: true });
     const lists = await Promise.all(few.map(async (r) => JSON.parse(await fs.readFile(path.join(r.out, 'views.json'), 'utf8'))));
     for (const [n, list] of lists.entries())
-        for (const v of list.views)
-        {
-            const file = v.file && `pictures/${views.length}.png`;
-            if (file)
-                await fs.rename(path.join(few[n].out, v.file), path.join(out, file));
-            views.push({ ...v, file });
-        }
+    {
+        const at = (it) => ({ ...it, file: it.file?.replace('pictures', `pictures/${n}`) ?? null });
+        await fs.rename(path.join(few[n].out, 'pictures'), path.join(out, 'pictures', `${n}`));
+        views.push(...list.views.map((v) => ({ ...at(v), windows: v.windows.map(at) })));
+    }
     await fs.writeFile(path.join(out, 'views.json'), JSON.stringify({ ...lists[0], views }));
     return { out, views };
 };
@@ -237,7 +236,7 @@ test('before-after: two runs of one build have no changes, however slow its serv
         spin: '<style>@keyframes s { to { transform: rotate(1turn) } } i { display: block; width: 50px; height: 9px; background: red; animation: s 1.7s infinite linear }</style><i></i><input autofocus>',
         svg: '<svg width="99" height="20"><rect width="9" height="9"><animate attributeName="x" from="0" to="90" dur="1.3s" repeatCount="indefinite"/></rect></svg>',
         film,
-        slides: '<p></p><script>let n = 0; setInterval(() => { document.querySelector("p").textContent = `Slide ${++n % 5}`; }, 20000)</script>',
+        slides: '<p>Slide 0</p><script>let n = 0; setInterval(() => { document.querySelector("p").textContent = `Slide ${++n % 5}`; }, 20000)</script>',
         lazy: '<div style="height:3000px"></div><p>More</p><script>new IntersectionObserver(([e]) => { if (e.isIntersecting) fetch("/picture").then(() => { document.querySelector("p").textContent = "Here"; }); }).observe(document.querySelector("p"))</script>',
         late: '<p>Wait</p><script>fetch("/picture").then(() => { document.querySelector("p").textContent = "Here"; })</script>',
         server: () => `<p>Drawn ${process.hrtime.bigint()}</p><b class="who" style="display:inline-block;width:90px">${n}</b>`,
@@ -320,9 +319,14 @@ test('before-after: whatever can\'t be known of a page is told, and isn\'t calle
    until then: the page by its run, its options, and the doubt that says so if it
    isn't waited for and told as a change. */
 const write = (side) => `document.querySelector('p').textContent = 'Here in ${side}'`;
-const near = (on, off) => (side) => `<div style="height:1500px"></div><h2>Sale in ${side}</h2><div style="height:1500px"></div>
-    <script>const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { if (e.isIntersecting) { ${on} } else { ${off} } }).observe(h)</script>`;
-const IN_VIEW = 'shown only while in view: h2', TWICE = /not the same twice in one run: /, STUCK = /^(the page didn't answer in 30 s|Timeout 30000ms exceeded\.)$/;
+/* A page that does something to `what' as it comes in sight and goes. */
+const near = (what, does) => (side) => `<div style="height:1500px"></div>${what(side)}<div style="height:1500px"></div>
+    <script>const e = document.currentScript.previousElementSibling.previousElementSibling; new IntersectionObserver(([{ isIntersecting: on }]) => { ${does(side)} }).observe(e)</script>`;
+const sale = (does) => near((side) => `<h2>Sale in ${side}</h2>`, () => does);
+/* One that tells something only from down the page. */
+const scrolled = (when, side, style = '') => `<div style="height:1500px"></div><h2 style="${style}">Soon</h2><div style="height:1500px"></div>
+    <script>const tell = () => { document.querySelector('h2').textContent = scrollY > 700 && scrollY < 1500 ? 'Sale in ${side}' : 'Soon'; }; onscroll = () => { ${when}; }</script>`;
+const TWICE = /not the same twice in one run: /, STUCK = /^(the page didn't answer in 30 s|Timeout 30000ms exceeded\.)$/;
 const UNFINISHED = {
     'told by what comes after a refusal': [(side) => `<p>Loading</p><script>fetch('/api/me').then(() => { ${write(side)}; })</script>`, {}, null],
     'busy in a box that scrolls': [() => '<div class="feed" aria-busy="true" style="height:50px;overflow:auto"><p style="height:90px">Loading</p></div>', {}, 'it says it is still loading div.feed'],
@@ -336,11 +340,11 @@ const UNFINISHED = {
         { open: (page) => page.evaluate(() => scrollTo(980, 0)), mask: [{ selector: '.ad', reason: 'an ad' }] }, 'only what shows was compared of a frame'],
     'a picture that never comes': ['<p>Here</p><img src="/never" alt="">', {}, 'still waiting for /never'],
     'a frame that never comes': ['<p>Here</p><iframe src="/never"></iframe>', {}, 'still waiting for /never'],
-    'faded out but in view': [near('h.style.opacity = 1', 'h.style.opacity = 0'), {}, IN_VIEW],
-    'hidden but in view': [near('h.style.visibility = ""', 'h.style.visibility = "hidden"'), {}, IN_VIEW],
-    'hidden a while after': [near('h.style.opacity = 1', 'setTimeout(() => { h.style.opacity = 0; }, 400)'), {}, IN_VIEW],
+    'faded out but in view': [sale('e.style.opacity = +on'), {}, null],
+    'hidden but in view': [sale('e.style.visibility = on ? "" : "hidden"'), {}, null],
+    'hidden a while after': [sale('if (on) e.style.opacity = 1; else setTimeout(() => { e.style.opacity = 0; }, 400)'), {}, null],
     'there only in view': [(side) => `<div style="height:1500px"></div><section style="height:200px"></section><div style="height:1500px"></div>
-        <script>const at = document.querySelector('section'); new IntersectionObserver(([e]) => { at.innerHTML = e.isIntersecting ? '<h2>Sale in ${side}</h2>' : ''; }).observe(at)</script>`, {}, IN_VIEW],
+        <script>const at = document.querySelector('section'); new IntersectionObserver(([e]) => { at.innerHTML = e.isIntersecting ? '<h2>Sale in ${side}</h2>' : ''; }).observe(at)</script>`, {}, null],
     'told by a service worker': [(side) => `<p>Loading</p><script>navigator.serviceWorker.onmessage = () => { ${write(side)}; }; navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((r) => r.active.postMessage(0))</script>`, {}, TWICE],
     'a task put off': [(side) => `<p>Loading</p><script>scheduler.postTask(() => { ${write(side)}; }, { delay: 3000 })</script>`, {}, TWICE],
     'a worker\'s timer': [(side) => `<p>Loading</p><script>new Worker(URL.createObjectURL(new Blob(['setTimeout(() => postMessage(0), 3000)']))).onmessage = () => { ${write(side)}; }</script>`, {}, TWICE],
@@ -352,11 +356,32 @@ const UNFINISHED = {
     'a mask that grew, as gray as the page': [(side) => `<body style="background:#888"><i class="who" style="display:block;height:20px;width:${side === 'one' ? 50 : 150}px"></i>`, {}, 'masked in other places on either side'],
     'masked elsewhere the second time': [() => { let times = 0; return () => `<b class="who" style="display:block;width:${times++ ? 90 : 60}px">Ann</b>`; }, {}, 'not the same twice in one run: where it was masked'],
     'other words in view, on a page that was opened': [(side) => `<div style="height:1500px"></div><h2>Soon</h2><div style="height:1500px"></div>
-        <script>const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.textContent = e.isIntersecting ? 'Sale in ${side}' : 'Soon'; }).observe(h)</script>`, { open: async () => {} }, IN_VIEW],
-    'asked for in view, on a page that was opened': [() => `<div style="height:1500px"></div><img alt="" width="50" height="50"><script>const i = document.querySelector('img'); new IntersectionObserver(([e]) => { if (e.isIntersecting) i.src = '/slow'; }).observe(i)</script>`, { open: async () => {} }, /(still waiting for|asked for only as it was scrolled:) \/slow$/],
-    'asked for by a scroll, on a page that was opened': [() => '<div style="height:3000px"></div><script>onscroll = () => { fetch("/slow"); }</script>', { open: async () => {} }, 'asked for only as it was scrolled: /slow'],
-    'in view, where a timer made the page that long': [(side) => `<main></main><script>setTimeout(() => { document.querySelector('main').innerHTML = '<div style="height:1500px"></div><h2 style="opacity:0">Sale in ${side}</h2><div style="height:1500px"></div>'; const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.style.opacity = +e.isIntersecting; }).observe(h); }, 9000)</script>`, {}, IN_VIEW],
-    'in view to the side': [(side) => `<div style="width:1500px;height:9px"></div><h2 style="position:absolute;left:1000px">Sale in ${side}</h2><script>const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.style.opacity = +e.isIntersecting; }).observe(h)</script>`, {}, IN_VIEW],
+        <script>const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.textContent = e.isIntersecting ? 'Sale in ${side}' : 'Soon'; }).observe(h)</script>`, { open: async () => {} }, null],
+    'asked for in view, on a page that was opened': [() => `<div style="height:1500px"></div><img alt="" width="50" height="50"><script>const i = document.querySelector('img'); new IntersectionObserver(([e]) => { if (e.isIntersecting) i.src = '/slow'; }).observe(i)</script>`, { open: async () => {} }, null],
+    'in view, where a timer made the page that long': [(side) => `<main></main><script>setTimeout(() => { document.querySelector('main').innerHTML = '<div style="height:1500px"></div><h2 style="opacity:0">Sale in ${side}</h2><div style="height:1500px"></div>'; const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.style.opacity = +e.isIntersecting; }).observe(h); }, 9000)</script>`, {}, null],
+    'in view to the side': [(side) => `<div style="width:1500px;height:9px"></div><h2 style="position:absolute;left:1000px">Sale in ${side}</h2><script>const h = document.querySelector('h2'); new IntersectionObserver(([e]) => { h.style.opacity = +e.isIntersecting; }).observe(h)</script>`, {}, null],
+    'under a bar at the foot': [(side) => `${words(60)}<p style="position:absolute;top:860px">Sale in ${side}</p><nav style="position:fixed;bottom:0;left:0;width:100%;height:60px;background:#ccc">Home</nav>`, {}, null],
+    'under a bar that comes with a scroll': [(side) => `<div style="height:3000px"></div><p style="position:absolute;top:790px">Sale in ${side}</p><nav hidden style="position:fixed;top:0;left:0;width:100%;height:90px;background:#ccc">Home</nav><footer style="position:fixed;bottom:0;left:0;width:100%;height:120px;background:#ccc">Foot</footer>
+        <script>onscroll = () => { document.querySelector('nav').hidden = !scrollY; }</script>`, {}, null],
+    'drawn as it\'s scrolled to': [near((side) => `<canvas width="200" height="50"></canvas>`, (side) => `const at = e.getContext('2d'); at.clearRect(0, 0, 200, 50); if (on) at.fillText('Sale in ${side}', 9, 20)`), {}, null],
+    'as long as it\'s scrolled to': [near(() => '<div style="height:9px;background:teal"></div>', (side) => `e.style.width = on ? '${side === 'one' ? 60 : 90}px' : '30px'`), {}, null],
+    'of another color in view': [near(() => '<div style="height:90px"></div>', (side) => `e.style.background = on ? '${side === 'one' ? 'teal' : 'gold'}' : ''`), {}, null],
+    'typed in view': [near(() => '<input>', (side) => `e.value = on ? 'Sale in ${side}' : ''`), {}, null],
+    'told in a frame in view': [near(() => '<iframe srcdoc="<p>Soon</p>"></iframe>', (side) => `const p = e.contentDocument?.querySelector('p'); if (p) p.textContent = on ? 'Sale in ${side}' : 'Soon'`), {}, null],
+    'told in a closed shadow root in view': [near(() => '<div style="height:50px"></div>', (side) => `e.root ??= e.attachShadow({ mode: 'closed' }); e.root.innerHTML = on ? '<p>Sale in ${side}</p>' : ''`), {}, null],
+    'told a frame after a scroll': [(side) => scrolled('requestAnimationFrame(tell)', side), {}, null],
+    'told once a scroll has ended': [(side) => scrolled('clearTimeout(window.late); window.late = setTimeout(tell, 500)', side), {}, null],
+    'told by a call after a scroll': [(side) => scrolled("fetch('/soon').then(() => setTimeout(tell, 500))", side), {}, null],
+    'told by what stays in the window': [(side) => scrolled('tell()', side, 'position:fixed;top:0'), {}, null],
+    'told by what never stops moving': [(side) => `<style>@keyframes s { to { transform: translateX(20px) } }</style>${scrolled('tell()', side, 'animation:s 1.3s linear infinite')}`, {}, null],
+    'told by what blinks': [(side) => `<style>@keyframes b { 50% { opacity: 1 } }</style><p>Here</p><h2 style="opacity:0;animation:b 1.3s infinite">Sale in ${side}</h2>`, {}, null],
+    'told in a box that blinks': [(side) => `<style>@keyframes b { 50%, 70% { visibility: visible } }</style><p>Here</p><div style="visibility:hidden;animation:b 1.3s steps(1) infinite"><h2>Sale in ${side}</h2></div>`, {}, null],
+    'one of the slides that take turns': [(side) => `<style>@keyframes b { 0%, 20%, 30%, 100% { opacity: 0 } 25% { opacity: 1 } }</style><p>Here</p><h2 style="opacity:0;animation:b 9s infinite">Sale in ${side}</h2>`, {}, null],
+    'told by what blinks in a frame': [(side) => `<p>Here</p><iframe srcdoc="<style>@keyframes b { 50% { opacity: 1 } } h2 { opacity: 0; animation: b 9s infinite }</style><h2>Sale in ${side}</h2>"></iframe>`, {}, null],
+    'told by what passes by': [(side) => `<style>@keyframes b { from { opacity: 1; transform: translateX(-400px) } to { opacity: 1; transform: translateX(400px) } }</style><p>Here</p><h2 style="opacity:0;animation:b 9s linear infinite">Sale in ${side}</h2>`, {}, null],
+    'told by what blinks where none can reach': [(side) => `<p>Here</p><div></div><script>document.querySelector('div').attachShadow({ mode: 'closed' }).innerHTML = '<style>@keyframes b { 50% { opacity: 1 } } h2 { opacity: 0; animation: b 1.3s infinite }</style><h2>Sale in ${side}</h2>'</script>`, {}, null],
+    'nothing at all': [() => '<div style="height:300px"></div>', {}, 'nothing shows on it'],
+    'still loading further down': [() => '<div style="height:1500px"></div><p>Soon</p><div style="height:1500px"></div><script>onscroll = () => { document.querySelector("p").ariaBusy = `${scrollY > 700 && scrollY < 1500}`; }</script>', {}, 'it says it is still loading p'],
     'stuck in a timer': [(side) => `<p>${side}</p><script>setTimeout(() => { for (;;) {} }, 58000)</script>`, {}, STUCK],
     'stuck as it loads': [(side) => `<p>${side}</p><script>for (;;) {}</script>`, {}, STUCK],
 };
@@ -364,15 +389,15 @@ const UNFINISHED = {
 test('before-after: a page that isn\'t finished is never the same, whatever else about it is taken', { skip: why }, async () =>
 {
     const table = [...Object.entries(UNFINISHED), ...Object.entries(DOUBTS).map(([name, [was, is, more, how]]) => [name, [(side) => side === 'two' ? is ?? was : was, more, how]])];
-    const pages = { fine: words(1), never: () => new Promise(() => {}), cut: 'cut', 'api/me': async () => { await new Promise((ok) => setTimeout(ok, 3000)); return { status: 401, body: '' }; },
-        slow: async () => { await new Promise((ok) => setTimeout(ok, 2500)); return { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }; },
+    const pages = { fine: words(1), soon: async () => { await new Promise((ok) => setTimeout(ok, 700)); return words(1); }, never: () => new Promise(() => {}), cut: 'cut', 'api/me': async () => { await new Promise((ok) => setTimeout(ok, 3000)); return { status: 401, body: '' }; },
         'sw.js': { contentType: 'text/javascript', body: 'onmessage = (e) => e.waitUntil(fetch("/slow").then(() => e.source.postMessage(0)))' } };
     const mask = [{ selector: '.who', reason: 'who is on' }], wrong = [];
+    const slow = async (side) => { await new Promise((ok) => setTimeout(ok, 2500)); return { contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="${side === 'one' ? 'teal' : 'gold'}"/></svg>` }; };
     const go = async ([name, [page, more, about]], accept) =>
     {
-        const [a, b] = await Promise.all(['one', 'two'].map((side) => run({ ...pages, [name]: typeof page === 'string' ? page : page(side) }, { mask, accept }, about === STUCK ? [name, 'fine'] : [name], { [name]: more })));
+        const [a, b] = await Promise.all(['one', 'two'].map((side) => run({ ...pages, slow: () => slow(side), [name]: typeof page === 'string' ? page : page(side) }, { mask, accept }, about === STUCK ? [name, 'fine'] : [name], { [name]: more })));
         const stuck = about === STUCK;
-        const result = await join(a, b), lines = [...new Set([...a.views, ...b.views].flatMap((v) => v.doubts))];
+        const result = await join(a, b), lines = [...new Set([...a.views, ...b.views].flatMap(doubtsOf))];
         const mine = (line) => about && (typeof about === 'string' ? line === about : about.test(`${name}: ${line}`));
         const told = stuck ? result.missing.some((v) => v.failed.every((how) => STUCK.test(how)))
             : result.changed.length || result.doubted.some((v) => v.doubts.some(({ doubt }) => mine(doubt)));
@@ -397,6 +422,59 @@ test('before-after: a page that isn\'t finished is never the same, whatever else
     assert.deepEqual(wrong, []);
 });
 
+/* What's on any site, and moves, comes with a scroll or covers what's under it,
+   none of it a change or in doubt. */
+const bar = (style) => `<nav style="position:fixed;left:0;width:100%;height:60px;background:#ccc;${style}">Home</nav>`;
+const ORDINARY = {
+    'short': words(3),
+    'long': words(150),
+    'a bar on top': `${bar('top:0')}<main style="padding-top:60px">${words(60)}</main>`,
+    'a bar at the foot': `<main style="padding-bottom:60px">${words(60)}</main>${bar('bottom:0')}`,
+    'both bars': `${bar('top:0')}${words(60)}${bar('bottom:0')}`,
+    'a bar that sticks': `<h1>Shop</h1><nav style="position:sticky;top:0;background:#ccc">Home</nav>${words(60)}`,
+    'headings that stick': [0, 20, 40].map((n) => `<section><h2 style="position:sticky;top:0;background:#fff">From ${n}</h2>${words(20, n)}</section>`).join(''),
+    'a table\'s head that sticks': `<table><thead style="position:sticky;top:0;background:#fff"><tr><th>Line</thead>${Array.from({ length: 90 }, (_, n) => `<tr><td>${n * 7919}`).join('')}</table>`,
+    'a column at the side': `<div style="display:grid;grid-template-columns:100px 1fr"><aside style="position:sticky;top:0;height:500px">Contents</aside><main>${words(60)}</main></div>`,
+    'a bar that hides going down': `${bar('top:0')}${words(90)}<script>let was = 0; onscroll = () => { document.querySelector('nav').style.transform = scrollY > was ? 'translateY(-100%)' : ''; was = scrollY; }</script>`,
+    'a bar that shrinks': `${bar('top:0;transition:height .3s')}${words(60)}<script>onscroll = () => { document.querySelector('nav').style.height = scrollY > 50 ? '40px' : '60px'; }</script>`,
+    'a way back up': `${words(60)}<button style="position:fixed;right:9px;bottom:9px" hidden>Up</button><script>onscroll = () => { document.querySelector('button').hidden = scrollY < 400; }</script>`,
+    'how far it\'s read': `<i style="position:fixed;top:0;left:0;height:4px;background:teal"></i>${words(60)}<script>onscroll = () => requestAnimationFrame(() => { document.querySelector('i').style.width = 100 * scrollY / (document.documentElement.scrollHeight - innerHeight) + '%'; })</script>`,
+    'which part is read': `<nav style="position:sticky;top:0;background:#fff"><a>One</a> <a>Two</a></nav><section>${words(30)}</section><section>${words(30, 30)}</section><script>const a = document.querySelectorAll('a'); document.querySelectorAll('section').forEach((s, n) => new IntersectionObserver(([e]) => { a[n].style.fontWeight = e.isIntersecting ? 700 : 400; }, { rootMargin: '-50% 0px' }).observe(s))</script>`,
+    'parts that come in': `<style>section { opacity: 0; transition: opacity .4s } .in { opacity: 1 }</style>${[0, 20, 40].map((n) => `<section>${words(20, n)}</section>`).join('')}<script>const o = new IntersectionObserver((all) => all.forEach((e) => { if (e.isIntersecting) e.target.classList.add('in'); })); document.querySelectorAll('section').forEach((s) => o.observe(s))</script>`,
+    'more as it\'s scrolled': `<main>${words(30)}</main><footer>Wait</footer><script>let n = 1; const o = new IntersectionObserver(async ([e]) => { if (!e.isIntersecting || n > 3) return; await fetch('/soon'); document.querySelector('main').insertAdjacentHTML('beforeend', Array.from({ length: 30 }, (_, i) => '<p>More ' + n + ', ' + i + '</p>').join('')); if (++n > 3) document.querySelector('footer').textContent = 'The end'; o.disconnect(); o.observe(document.querySelector('footer')); }); o.observe(document.querySelector('footer'))</script>`,
+    'a call at each place': `${words(400)}<script>onscroll = () => { fetch('/soon'); }</script>`,
+    'only the rows in sight': `<main style="position:relative;height:9000px"></main><script>const main = document.querySelector('main'), draw = () => { const from = Math.max(0, Math.floor(scrollY / 30) - 3); main.innerHTML = Array.from({ length: 40 }, (_, i) => from + i).filter((n) => n < 300).map((n) => '<p style="position:absolute;margin:0;top:' + 30 * n + 'px">Row ' + n + '</p>').join(''); }; addEventListener('scroll', () => requestAnimationFrame(draw)); draw()</script>`,
+    'pictures as they come near': `${words(40)}${'<img loading="lazy" src="/red" alt="" width="50" height="50"><br>'.repeat(20)}`,
+    'a count kept of what\'s read': `${words(60)}<script>onscroll = () => { clearTimeout(window.late); window.late = setTimeout(() => fetch('/fine?at=' + scrollY), 200); }</script>`,
+    'a wheel that turns': `<style>@keyframes s { to { transform: rotate(1turn) } } i { display: block; width: 50px; height: 9px; background: red; animation: s .9s infinite linear }</style><i></i>${words(60)}`,
+    'gray rows that shine': `<style>@keyframes s { from { background-position: 200% 0 } to { background-position: -200% 0 } } div { height: 30px; margin: 9px; background: linear-gradient(90deg, #eee, #fff, #eee) 0 0 / 200% 100%; animation: s 1.5s infinite }</style>${'<div></div>'.repeat(50)}<p>Soon</p>`,
+    'a dot that pulses': `<style>@keyframes s { to { opacity: .3 } } i { position: fixed; bottom: 9px; right: 9px; width: 20px; height: 20px; background: red; animation: s 1.1s infinite alternate }</style><i></i>${words(60)}`,
+    'words that pass by': `<style>@keyframes s { to { transform: translateX(-100%) } } p { white-space: nowrap } .by { overflow: hidden }</style><div class="by"><p style="animation:s 20s linear infinite">${'News as it comes. '.repeat(30)}</p></div>${words(50)}`,
+    'slides that take turns': `<style>@keyframes s { 0%, 30% { opacity: 1 } 35%, 95% { opacity: 0 } } b { position: absolute; opacity: 0; animation: s 9s infinite }</style>${[0, 3, 6].map((n) => `<b style="animation-delay:-${n}s">Slide ${n}</b>`).join('')}<div style="height:99px"></div>${words(50)}`,
+    'slides by a timer': `<h2>Slide 0</h2>${words(60)}<script>let n = 0; setInterval(() => { document.querySelector('h2').textContent = 'Slide ' + ++n % 4; }, 4000)</script>`,
+    'a clock': `<nav style="position:fixed;top:0">Now</nav>${words(60)}<script>setInterval(() => { document.querySelector('nav').textContent = new Date().toISOString(); }, 100)</script>`,
+    'drawn frame by frame': `<canvas width="300" height="100"></canvas>${words(50)}<script>const at = document.querySelector('canvas').getContext('2d'); const draw = (t) => { at.clearRect(0, 0, 300, 100); at.fillRect(150 + 90 * Math.sin(Date.now() / 700), 30, 30, 30); requestAnimationFrame(draw); }; draw()</script>`,
+    'a page at a time': `<style>html { scroll-snap-type: y mandatory; scroll-behavior: smooth } section { height: 100vh; scroll-snap-align: start }</style>${bar('top:0')}${[1, 2, 3, 4].map((n) => `<section><h2 style="padding-top:70px">Part ${n}</h2></section>`).join('')}`,
+    'moved by the scroll itself': `<style>@keyframes s { from { opacity: 0; transform: translateY(30px) } } h2 { animation: s linear both; animation-timeline: view(); animation-range: entry }</style>${[0, 20, 40].map((n) => `<h2>From ${n}</h2>${words(20, n)}`).join('')}`,
+    'a picture behind that lags': `<div style="height:300px;overflow:hidden"><div class="back" style="height:500px;background:linear-gradient(teal, gold)"></div></div>${words(60)}<script>onscroll = () => { document.querySelector('.back').style.transform = 'translateY(' + scrollY / 3 + 'px)'; }</script>`,
+    'a box over it all': `${words(60)}<div style="position:fixed;inset:0;background:#0008"></div><div role="dialog" aria-modal="true" style="position:fixed;inset:10% 20px;background:#fff">Sure?</div>`,
+    'cookies to agree to': `${words(60)}<div style="position:fixed;bottom:0;left:0;right:0;height:300px;background:#fff">We keep some</div>`,
+    'wider than the window': `<table>${Array.from({ length: 30 }, (_, n) => `<tr>${Array.from({ length: 20 }, (_, i) => `<td>${n * i * 7919}`).join('')}`).join('')}</table>`,
+    'text of another size in view': `${words(30)}<h2 style="transition:font-size .3s">Big</h2>${words(30)}<script>new IntersectionObserver(([e]) => { e.target.style.fontSize = e.isIntersecting ? '40px' : '20px'; }).observe(document.querySelector('h2'))</script>`,
+};
+
+test('before-after: an ordinary page that\'s the same is said to be, each time', { skip: why }, async () =>
+{
+    const red = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><circle r="50" fill="red"/></svg>' };
+    const site = { ...ORDINARY, fine: words(1), soon: async () => { await new Promise((ok) => setTimeout(ok, 700)); return words(1); }, red }, names = Object.keys(ORDINARY), two = () => Promise.all([0, 1].map(() => spread(site, {}, names)));
+    const [first, ...others] = [...await two(), ...await two()];
+    for (const again of others)
+    {
+        const { same, text } = await join(first, again);
+        assert.deepEqual(same.map((v) => v.page).sort(), [...names].sort(), text);
+    }
+});
+
 /* Everything a run says of a view, each left out, emptied or made other, on one
    side and on both. */
 const amiss = (view) =>
@@ -404,7 +482,7 @@ const amiss = (view) =>
     const at = (v, [key, ...rest], to) => { const it = Array.isArray(v) ? [...v] : { ...v }; if (rest.length) it[key] = at(v[key], rest, to); else if (to === undefined) delete it[key]; else it[key] = to; return it; };
     const other = (v) => Array.isArray(v) ? [...v, 'a doubt'] : typeof v === 'string' ? `${v}x` : typeof v === 'number' ? v + 1 : typeof v === 'boolean' ? !v : v ? {} : 'a doubt';
     const keys = [...Object.keys(view).filter((key) => !['page', 'width', 'theme', 'textSize'].includes(key)).map((key) => [key]),
-        ...Object.keys(view.checks).map((name) => ['checks', name]), ['masks', 0, 'selector'], ['masks', 0, 'boxes'], ['masks', 0, 'boxes', 0, 'width'], ['masks', 0, 'boxes', 0, 'x']];
+        ...Object.keys(view.checks).map((name) => ['checks', name]), ['masks', 0, 'selector'], ['masks', 0, 'boxes'], ['masks', 0, 'boxes', 0, 'width'], ['masks', 0, 'boxes', 0, 'x'], ['windows', 0, 'file'], ['windows', 0, 'boxes'], ['windows', 0, 'y']];
     return keys.flatMap((key) =>
     {
         const was = key.reduce((v, k) => v[k], view), told = `${key.join('.')}`;
@@ -412,7 +490,7 @@ const amiss = (view) =>
             .flatMap(([how, to]) => [[1, 0], [0, 1], [1, 1]].map((sides) => [`${how} ${told} ${sides}`, sides.map((s) => s ? at(view, key, to) : view)]))
             /* What was accepted is only for the page to tell; and a window or
                an end that's another is another on both sides alike. */
-            .filter(([name]) => !/^another accepted|^another (height|path|cut|masks\.0\..*) 1,1$|masks\.0\.boxes\.0\..* 1,1$|masks\.0\.selector 1,1$/.test(name));
+            .filter(([name]) => !/^another accepted|^another (height|path|cut|masks\.0\..*|windows\.0\.y) 1,1$|masks\.0\.boxes\.0\..* 1,1$|masks\.0\.selector 1,1$/.test(name));
     });
 };
 
@@ -429,8 +507,7 @@ test('before-after: nothing is the same but by every check of either side', { sk
     const outs = await Promise.all(said.map(async (list, s) =>
     {
         const out = path.join(dir, `amiss-${s}`), png = await fs.readFile(path.join([a, b][s].out, list.views[0].file));
-        await fs.mkdir(path.join(out, 'pictures'), { recursive: true });
-        await fs.writeFile(path.join(out, list.views[0].file), png);
+        await fs.cp(path.join([a, b][s].out, 'pictures'), path.join(out, 'pictures'), { recursive: true });
         const views = [...cases.map(([name, sides]) => ({ ...sides[s], page: name })), { ...list.views[0], page: 'whole' }];
         for (const [how, make] of Object.entries(pictures))
             for (const sides of [[1, 0], [0, 1], [1, 1]])
@@ -520,13 +597,31 @@ test('before-after: a page over the size limit is a doubt in a finished report',
     assert.ok(await fs.stat(result.index));
 });
 
+test('before-after: a change that\'s only in the window is shown from where it was seen', { skip: why }, async () =>
+{
+    const [was, is] = ['one', 'two'].map((side) => ({ a: scrolled('tell()', side), b: words(3) }));
+    const result = await both(was, is), [view] = result.changed;
+    assert.deepEqual([result.changed.length, result.same.length, view.heights], [1, 1, [900, 900]]);
+    assert.ok(view.stop.y > 700 && view.stop.y < 1500, JSON.stringify(view.stop));
+    assert.match(result.text, new RegExp(`of the window, scrolled to 0,${view.stop.y}`));
+    await opened(result, {}, async (page) =>
+        assert.match(await page.locator('section.page').innerText(), new RegExp(`The picture of the whole page is the same\\. This is the window scrolled ${view.stop.y} px down\\.`)));
+});
+
+test('shoot: what a page does as it\'s left isn\'t the next one\'s doing', { skip: why }, async () =>
+{
+    const leaves = `<p>Here</p><script>addEventListener('pagehide', () => { fetch('/none', { keepalive: true }); }); setInterval(() => fetch('/none').catch(() => {}), 40)</script>`;
+    const { views } = await run({ a: leaves, b: words(2), c: leaves, d: words(2) }, { time: null });
+    assert.deepEqual(views.map((v) => doubtsOf(v).length > 0), [true, false, true, false], JSON.stringify(views.map(doubtsOf)));
+});
+
 test('before-after: a doubt the caller takes is listed with why, and nothing waits for it', { skip: why }, async () =>
 {
     const accept = [{ doubt: 'still waiting for /never', reason: 'news <as> it comes' }, { doubt: /compared of main#list\b/g, reason: 'the list has pages of its own' }, { doubt: 'nav', reason: 'no longer' }, { doubt: /for \/news/, reason: 'waited for all the same' }];
-    const site = { a: `<script>fetch("/never")</script>${shell}${words(60)}</main>`, b: '<script>fetch("/never"); undefined.name</script>', c: '<script>fetch("/news")</script>', never: () => new Promise(() => {}), news: () => new Promise(() => {}) };
+    const site = { a: `<script>fetch("/never")</script>${shell}${words(60)}</main>`, b: '<p>Here</p><script>fetch("/never"); undefined.name</script>', c: '<p>Here</p><script>fetch("/news")</script>', never: () => new Promise(() => {}), news: () => new Promise(() => {}) };
     const [first, second] = await Promise.all([0, 1].map(() => run(site, { accept }, ['a', 'b', 'c']))), result = await join(first, second);
 
-    assert.deepEqual(first.views.map((v) => v.doubts.filter((d) => d.startsWith('still busy'))), [[], [], ['still busy with the network after 5 s']]);
+    assert.deepEqual(first.views.map((v) => doubtsOf(v).filter((d) => d.startsWith('still busy'))), [[], [], ['still busy with the network after 5 s']]);
     assert.deepEqual([result.same.map((v) => v.page), result.doubted.map((v) => [v.page, v.doubts.length])], [['a'], [['b', 1], ['c', 1]]], result.text);
     await opened(result, {}, async (page) =>
     {
@@ -559,13 +654,13 @@ test('shoot: draws what comes with a scroll, and what was opened as it is', { sk
     const calm = '<p>Here</p><script>if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.querySelector("p").style.background = "red"</script>';
     /* What stays once it has come, a way back up that only follows the window,
        and a picture's place taken by the picture. */
-    const once = `${near('h.style.opacity = 1', 'h.style.opacity ||= 0')('one')}<button style="position:fixed;bottom:0;visibility:hidden">Up</button>
+    const once = `${sale('e.style.opacity = +(on || e.style.opacity === "1")')('one')}<button style="position:fixed;bottom:0;visibility:hidden">Up</button>
         <h3>Wait</h3><script>addEventListener('scroll', () => { document.querySelector('button').style.visibility = scrollY ? 'visible' : 'hidden'; if (!scrollY) document.querySelector('h3')?.replaceWith('Here'); })</script>`;
     const site = { reveal, menu, far, late, calm, once, red }, more = { menu: { open: (page) => page.click('button') }, far: { open: async () => {} } };
     const { out, views } = await spread(site, {}, ['reveal', 'menu', 'far', 'late', 'calm', 'once'], more);
     const plain = await spread({ once, reveal: reveal.replace('"red"', '""'), menu: menu.replace('background:red', ''), far: far.replace('src="/red"', ''), late: '<p>Here</p>', calm: '<p>Here</p>' }, {}, ['reveal', 'menu', 'far', 'late', 'calm', 'once'], more);
 
-    assert.deepEqual(views.map((v) => [v.failed, ...v.doubts]), [[null], [null], [null], [null], [null], [null]]);
+    assert.deepEqual(views.map((v) => [v.failed, ...doubtsOf(v)]), [[null], [null], [null], [null], [null], [null]]);
     assert.deepEqual((await join({ out }, plain)).changed.map((v) => v.page).sort(), ['calm', 'far', 'menu', 'reveal']);
 });
 

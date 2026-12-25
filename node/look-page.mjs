@@ -5,9 +5,9 @@
  */
 
 /*
- * look-page.mjs -- what shows on a page, at rest and from every place it
- * can be scrolled to. It runs in the page, so it uses nothing from outside
- * itself, and remembers what it saw from one call to the next.
+ * look-page.mjs -- what a page is told, and asked, for its pictures. It runs
+ * in the page, so it uses nothing from outside itself, and remembers what it
+ * saw from one call to the next.
  */
 
 export const eyes = () =>
@@ -15,13 +15,8 @@ export const eyes = () =>
     const walk = (root) => [...root.querySelectorAll('*')].flatMap((e) => e.shadowRoot ? [e, ...walk(e.shadowRoot)] : e);
     const name = (e) => `${e.localName}${e.id && `#${e.id}`}${[...e.classList].slice(0, 2).map((c) => `.${c}`).join('')}`;
     const shows = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    /* What's in the same place of the window wherever the page is scrolled to
-       isn't of a place on the page. */
-    const stays = (e) => e && (getComputedStyle(e).position === 'fixed' || stays(e.parentElement ?? e.getRootNode().host));
-    const endless = (e) => e.getAnimations().some((a) => a.effect?.getTiming().iterations === Infinity);
     const drawn = (e) => e.matches('img, svg, canvas, video');
     const texts = (e) => [...e.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
-    const own = (e) => `${texts(e).map((n) => n.data.trim()).join(' ')}${e.currentSrc ?? ''}`;
     const leaf = (e) => drawn(e) || texts(e).length > 0;
     const place = (r) => ({ x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height });
     const spotsOf = (e) => (drawn(e) ? [e.getBoundingClientRect()] : texts(e).flatMap((n) =>
@@ -29,7 +24,7 @@ export const eyes = () =>
         const range = document.createRange();
         range.selectNodeContents(n);
         return [...range.getClientRects()];
-    })).map((r) => ({ ...place(r), text: own(e) }));
+    })).map(place);
     const meet = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
     const within = (r, masks) => masks.some((m) => m.x <= r.x && m.y <= r.y && m.x + m.width >= r.x + r.width && m.y + m.height >= r.y + r.height);
     /* Three frames, for what a scroll sets off to show. The page's own clock
@@ -39,19 +34,51 @@ export const eyes = () =>
         for (let n = 0; n < 3; n++)
             await new Promise((ok) => new IntersectionObserver((_, o) => { o.disconnect(); ok(); }).observe(document.documentElement));
     };
-    const here = () => walk(document).filter((e) =>
-    {
-        const r = e.getBoundingClientRect();
-        return r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && shows(e);
-    });
+    const inWindow = (r) => r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+    const here = () => walk(document).filter((e) => leaf(e) && inWindow(e.getBoundingClientRect()) && shows(e));
 
+    /* What has shown, and where, till it's in a picture. */
     const seen = new Map();
-    let rest = null;
+    /* Whoever else looks at this page, or a frame, has paused the same. */
+    const endless = window[Symbol.for('shotbox: endless')] ??= new Set();
     const note = () =>
     {
         for (const e of here())
-            if (!seen.has(e) && leaf(e) && !stays(e) && !endless(e))
+            if (!seen.has(e))
                 seen.set(e, place(e.getBoundingClientRect()));
+    };
+    /* Nor is it missed if there's something in its place. */
+    const found = (shown) =>
+    {
+        const all = new Set(shown), spots = seen.size ? shown.flatMap(spotsOf) : [];
+        for (const [e, r] of seen)
+            if (all.has(e) || spots.some((s) => meet(s, r)))
+                seen.delete(e);
+    };
+
+    /* What moves by itself at its end, or held if it has none. What starts as
+       another ends is, in turn. What goes by the scroll, or is paused, is the
+       page's own. */
+    const still = async () =>
+    {
+        for (let n = 0, some = true; some && n < 5; n++)
+        {
+            some = false;
+            for (const a of [document, ...walk(document).map((e) => e.shadowRoot).filter(Boolean)].flatMap((root) => root.getAnimations()))
+            {
+                if (a.timeline !== document.timeline || a.playState !== 'running' || !a.playbackRate)
+                    continue;
+                some = true;
+                if (Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0))
+                    a.finish();
+                else
+                {
+                    endless.add(a);
+                    a.pause();
+                }
+            }
+            await frames();
+        }
     };
 
     return {
@@ -86,11 +113,75 @@ export const eyes = () =>
             await frames();
         },
 
-        /* What the picture has, taken now: what's told later is against it. */
-        rest ()
+        /* The picture of the whole page has all that shows. */
+        rest: () => found(walk(document).filter((e) => leaf(e) && shows(e))),
+
+        gone: (masks) => [...seen].filter(([, r]) => !within(r, masks)).map(([e]) => ['gone by the picture:', name(e)]),
+
+        async go (x, y)
         {
-            const all = walk(document), shown = all.filter(shows);
-            rest = { all: new Set(all), shown: new Map(shown.map((e) => [e, own(e)])), spots: shown.filter(leaf).flatMap(spotsOf) };
+            for (const e of [document.documentElement, document.body])
+                e?.style.setProperty('scroll-snap-type', 'none', 'important');
+            scrollTo({ left: x, top: y, behavior: 'instant' });
+            await frames();
+        },
+
+        frames,
+
+        /* Where the window is, and how much of its top and its foot is under what
+           stays there as the page is scrolled. What fills it is no bar, and what's
+           behind a dialog isn't to be reached. */
+        async stand ()
+        {
+            await still();
+            const page = document.documentElement, at = { x: scrollX, y: scrollY, wide: page.scrollWidth, tall: page.scrollHeight, top: 0, foot: 0, by: null };
+            for (const e of walk(document))
+            {
+                const { position, top, bottom } = getComputedStyle(e), r = e.getBoundingClientRect();
+                if (position !== 'fixed' && !(position === 'sticky' && (r.top <= parseFloat(top) + 1 || r.bottom >= innerHeight - parseFloat(bottom) - 1))
+                    || !inWindow(r) || !shows(e) || e.closest('dialog:modal, [aria-modal=true]'))
+                    continue;
+                const from = Math.max(0, r.top), to = Math.min(innerHeight, r.bottom), low = from + to > innerHeight;
+                if (to - from > 0.9 * innerHeight)
+                    continue;
+                if (low ? innerHeight - from > at.foot : to > at.top)
+                    at.by = name(e);
+                at[low ? 'foot' : 'top'] = Math.max(at[low ? 'foot' : 'top'], Math.ceil(low ? innerHeight - from : to));
+            }
+            return at;
+        },
+
+        /* What never stops moving put at `part' of its way, and which parts there
+           are to look at: half, and where its keyframes are, as what blinks shows
+           at some of them only. The whole is drawn again after: a browser draws
+           only what's new, and may leave a letter's last edge out where another
+           was before. */
+        async hold (part)
+        {
+            const parts = new Set([0]);
+            await still();
+            /* One that's no longer paused was the page's to end. */
+            for (const a of [...endless].filter((a) => a.playState === 'paused'))
+            {
+                const { delay, duration, direction } = a.effect.getTiming();
+                a.currentTime = delay + (Number.isFinite(duration) ? part * duration : 0);
+                for (const at of [0.5, ...(a.effect.getKeyframes?.() ?? []).map((k) => k.computedOffset)])
+                    if (at < 1 || direction.startsWith('alternate'))
+                        parts.add(direction.endsWith('reverse') ? 1 - at : at);
+            }
+            for (const s of walk(document).filter((e) => e.localName === 'svg'))
+            {
+                s.pauseAnimations();
+                s.setCurrentTime(0);
+            }
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync(':root { will-change: opacity }');
+            document.adoptedStyleSheets.push(sheet);
+            await frames();
+            document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
+            await frames();
+            found(here());
+            return [...parts].sort((p, q) => p - q);
         },
 
         /* What in the picture says the page isn't whole, or unfinished. `masks'
@@ -123,47 +214,6 @@ export const eyes = () =>
                 }
             }
             return found;
-        },
-
-        /* What shows from some place on the page and isn't in the picture, and
-           what showed once and has gone with nothing in its place. Every place
-           is looked from, as far as `most' px. */
-        async scan ({ masks, most })
-        {
-            const found = new Set(), was = [scrollX, scrollY], top = document.documentElement;
-            const compare = () =>
-            {
-                for (const e of here())
-                {
-                    const text = own(e), at = place(e.getBoundingClientRect());
-                    if (rest.shown.has(e) ? rest.shown.get(e) === text
-                        : rest.all.has(e) ? !leaf(e) && rest.all.has(e.parentElement) && !rest.shown.has(e.parentElement)
-                            : !leaf(e) || spotsOf(e).every((s) => rest.spots.some((o) => o.text === s.text && meet(o, s))))
-                        continue;
-                    if (!within(at, masks) && !stays(e) && !endless(e))
-                        found.add(name(e));
-                }
-            };
-            const lines = [];
-            for (let x = 0; x < Math.min(top.scrollWidth, most); x += innerWidth)
-                for (let to = 0; to < Math.min(top.scrollHeight, most) - 1;)
-                {
-                    scrollTo({ left: x, top: to, behavior: 'instant' });
-                    await frames();
-                    compare();
-                    const next = scrollY + innerHeight;
-                    if (scrollY > to + 1 || next <= to || scrollX + innerWidth < Math.min(x + innerWidth, top.scrollWidth) - 1)
-                    {
-                        lines.push(['it could not be scrolled to', `${x},${to}`]);
-                        break;
-                    }
-                    to = next;
-                }
-            scrollTo({ left: was[0], top: was[1], behavior: 'instant' });
-            for (const [e, r] of seen)
-                if (!rest.shown.has(e) && !found.has(name(e)) && !within(r, masks) && !rest.spots.some((s) => meet(s, r)))
-                    lines.push(['gone by the picture:', name(e)]);
-            return [...[...found].map((what) => ['shown only while in view:', what]), ...lines];
         },
     };
 };
