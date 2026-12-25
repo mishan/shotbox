@@ -386,11 +386,15 @@ checkout used as `"file:../shotbox"` needs `npm ci` of its own for it.
 
 With `--out`, or as `flows(browser, flow, { shots, out, version, date })`,
 it also writes a page: a diagram, and a card for every screen with its
-picture, its ways out and in, and links to its other views. `out` gets
-`index.html` and `flow-pictures/`, each replaced, and nothing else there is
+picture, its ways out and in, and links to its other views. At 1100 px and
+wider the diagram shows every screen, the cards are a grid with the phone's
+and the wide picture side by side, and the page opens on its Canvas tab: the
+screens' pictures on a surface to pan and zoom, where a click or Tab selects
+a screen and a second click or Enter opens it. `out` gets `index.html`,
+`flow-pictures/` and `flow-thumbs/` (WebP, made by the browser), each replaced, and nothing else there is
 touched: an `index.html` flows didn't write is refused. One run at a time may
 write an `out`. The folder can be zipped or served as it is, and the page
-needs no script. A run that fails while reading or writing leaves no page; one
+needs a script only for the canvas. A run that fails while reading or writing leaves no page; one
 refused before that, or that can't start Chromium, leaves the last one, so go
 by the exit status. Each screen's card, and its box where the diagram draws it
 alone, has `data-screen="<id>"`, the same in every run, for whatever files
