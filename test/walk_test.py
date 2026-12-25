@@ -31,7 +31,7 @@ PAGES = {
     "/": """<title><script>alert(1)</script></title><h1>Front</h1>
         <button onclick="document.title='x';out.textContent='Pressed'">Save</button><p id=out></p>
         <button>Twin</button><a href=/ id=other>Twin</a><button disabled>Off</button>
-        <button style="visibility:hidden">Ghost</button><button aria-label="Close it">x</button>""",
+        <button style="visibility:hidden" aria-label="Ghost">x</button><button aria-label="Close it">x</button>""",
     "/login": """<label>Password <input type=password id=p></label><label>Name <input id=n></label>""",
     "/echo": """<label>Password <input type=password oninput="out.textContent=this.value"></label>
         <p id=out></p>""",
