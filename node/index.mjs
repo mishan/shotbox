@@ -18,3 +18,4 @@ export { mutated } from './mutate.mjs';
 export { sealed } from './sealed.mjs';
 export { serve } from './serve.mjs';
 export { sweep } from './sweep.mjs';
+export { taps } from './taps.mjs';
