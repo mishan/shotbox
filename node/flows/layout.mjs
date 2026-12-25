@@ -398,10 +398,10 @@ const place = async (flow, kind, wrap, image) =>
    font)' gives their widths; `image(screen, 'phone' | 'wide')' gives a
    screen's picture as { href, ratio }, or null. `ratio' is its viewport's
    width over its height: a longer picture is cut to that, from the top. */
-export const layouts = async (flow, { measure, image = () => null }) =>
+export const layouts = async (flow, { measure, image = () => null, kinds = LAYOUTS }) =>
 {
     const wrap = wrapper(measure), all = {};
-    for (const kind of LAYOUTS)
+    for (const kind of kinds)
         all[kind] = await place(flow, kind, wrap, image);
     return all;
 };

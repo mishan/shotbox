@@ -2,8 +2,11 @@
 
 Status: design. Tier: service (a library others use; no money, accounts or
 player data; screenshots are of made-up data). Tracked in
-mishan/shotbox#403. Slices 3 and 4 of section 14, the flow file with its
-checks and the layout with its drawing, are built; the rest isn't.
+mishan/shotbox#403. Slices 3 to 5 of section 14 (the flow file with its
+checks, the layout with its drawing, and the document with `flows()`) are
+built; the rest isn't. The document has no `thumbs/` yet: cards show the
+pictures themselves, cut to their viewport's shape by CSS, until
+`smaller()` can scale and crop (slice 1).
 
 **Decided** (not open):
 - It is built in shotbox, as its own module with no dependency on sealed
@@ -652,7 +655,7 @@ shotbox slices reference mishan/shotbox#403.
 | 2 | shotbox | before-after `report.json` and slug anchors | 1 | 200 |
 | 3 | shotbox | (built) `node/flows/`: model, schema, sources and both folder kinds, every check, `checkFlow`, `shotbox-flows --check`, the `shotbox/flows` export; check table, removal invariant, boundary test, CLI exits | none | 1,300 |
 | 4 | shotbox | (built) layout: cluster grids, dagre, the four layouts, measuring; SVG drawing; geometry property test | 3 | 800 |
-| 5 | shotbox | phone document, thumbnails, `flows()`, CLI writing (`layout.mjs` loads dagre when imported, so `flows()` must `import()` it on use); link, escape, determinism and 390 px tests | 4 | 1,100 |
+| 5 | shotbox | (built, without thumbnails) phone document, `flows()`, CLI writing; link, escape, determinism and 390 px tests | 4 | 1,100 |
 | 6 | shotbox | desktop document (expanded diagram, card grid) and the canvas tab (pan and zoom layers, select and open, dialog); 1280 and canvas tests; docs/node.md, CHANGELOG; npm release | 5 | 1,200 |
 | 7 | shotbox | before-after marks and links in all three views | 2, 6 | 350 |
 

@@ -30,7 +30,7 @@ export const STYLE = `.flow { font-family: ${FONT}; fill: var(--fg, #17171c) }
 `;
 
 const ENTITY = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = (text) => text.replace(/[&<>"']/g, (c) => ENTITY[c]);
+export const esc = (text) => text.replace(/[&<>"']/g, (c) => ENTITY[c]);
 const num = (v) => Math.round(v * 100) / 100;
 
 /* Lines centered in `width' from (x, y). Each is held to the width it was

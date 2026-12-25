@@ -35,3 +35,19 @@ export interface FlowCheck { errors: FlowFinding[]; warnings: FlowFinding[]; scr
 
 /** A flow file's path, or the flow as an object, checked against its pictures. */
 export function checkFlow (flow: string | object, options: FlowCheckOptions): Promise<FlowCheck>;
+
+export interface FlowsOptions extends FlowCheckOptions
+{
+    /** The folder the page is written to: `index.html` and `pictures/`, each replaced. */
+    out: string;
+    /** In the page's header: branch, commit. */
+    version?: string;
+    date?: string;
+}
+
+/** `index` is null where there was an error. */
+export interface Flows extends FlowCheck { index: string | null; bytes: number; ms: number }
+
+/** The flow as a page, its text measured in `browser`, a Playwright one.
+    Writes none, and removes an earlier one, if there is any error. */
+export function flows (browser: { newPage (): Promise<unknown> }, flow: string | object, options: FlowsOptions): Promise<Flows>;

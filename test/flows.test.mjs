@@ -325,6 +325,7 @@ test('the index imports where the flow libraries are not installed', async () =>
         `const m = await import(${JSON.stringify(path.join(dir, 'node/index.mjs'))}); ${code}`]);
     await load('');
     await assert.rejects(load("await m.checkFlow({}, { shots: '.' });"), /yaml/);
+    await assert.rejects(load(`await m.flows({}, {}, ${JSON.stringify({ shots: path.join(dir, 'node'), out: path.join(dir, 'out') })});`), /yaml/);
 });
 
 test('what check() finds for each screen: its pictures, from the source it chose', async () =>
@@ -482,6 +483,8 @@ test('flows imports only itself, the shared pieces, its libraries and Node', asy
     const { default: ts } = await import('typescript');
     const shared = ['node/page-kit.mjs', 'node/variants.mjs', 'node/compare-page.mjs'];
     const libraries = ['yaml', '@dagrejs/dagre'];
+    /* The command launches the caller's Playwright; nothing else loads it. */
+    const callers = { 'node/flows-cli.mjs': ['playwright'] };
     const entries = ['node/flows.mjs', 'node/flows-cli.mjs'], todo = [...entries], seen = new Set(todo), outside = [];
 
     for (const file of todo)
@@ -491,7 +494,7 @@ test('flows imports only itself, the shared pieces, its libraries and Node', asy
         assert.doesNotMatch(source, /\b(import|require)\s*\(\s*(?!'[^']*'\s*\))/, file);
         for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles)
         {
-            if (fileName.startsWith('node:') || builtinModules.includes(fileName) || libraries.includes(fileName))
+            if (fileName.startsWith('node:') || builtinModules.includes(fileName) || libraries.includes(fileName) || callers[file]?.includes(fileName))
                 continue;
             const to = fileName.startsWith('.') ? path.posix.join(path.posix.dirname(file), fileName) : fileName;
             if (!to.startsWith('node/flows/') && ![...shared, ...entries].includes(to))

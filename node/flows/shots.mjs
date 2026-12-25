@@ -71,6 +71,7 @@ const fromViews = async (dir) =>
         throw new Error(`${list}: ${e.message}`);
     }
     return Promise.all(views.map(async (v) => ({ name: v.page, width: v.width, theme: v.theme, textSize: v.textSize,
+        height: Number(v.height) > 0 ? Math.round(v.height) : 900,
         path: typeof v.file === 'string' && v.file ? path.resolve(dir, v.file) : list, failed: v.failed, doubts: v.doubts,
         /* A view that failed has no file to name. */
         bad: v.failed && v.file == null ? null : await wrong(dir, v.file) })));

@@ -7,34 +7,67 @@
 
 /*
  * flows-cli.mjs -- shotbox-flows. Exit 0 when clean, 1 on any error in the
- * flow, 2 where it couldn't be checked.
+ * flow, 2 where it couldn't be checked or written.
  */
 
 import { parseArgs } from 'node:util';
 
-import { checkFlow } from './flows.mjs';
+import { checkFlow, flows } from './flows.mjs';
 
-const USAGE = 'usage: shotbox-flows FLOW.yaml --shots [LABEL=]DIR ... --check [--draft]';
+const USAGE = `usage: shotbox-flows FLOW.yaml --shots [LABEL=]DIR ... --out DIR [--draft] [--version TEXT] [--date TEXT]
+       shotbox-flows FLOW.yaml --shots [LABEL=]DIR ... --check [--draft]`;
+
+/* The caller's Playwright: shotbox installs none. */
+const launch = async () =>
+{
+    try
+    {
+        return await (await import('playwright')).chromium.launch();
+    }
+    catch (e)
+    {
+        throw new Error(`--out needs Playwright's Chromium (npm install playwright && npx playwright install chromium): ${e.message.split('\n')[0]}`);
+    }
+};
 
 try
 {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: {
         shots: { type: 'string', multiple: true }, check: { type: 'boolean' },
         draft: { type: 'boolean' }, help: { type: 'boolean' },
+        out: { type: 'string' }, version: { type: 'string' }, date: { type: 'string' },
     } });
     if (values.help)
         console.log(USAGE);
     else
     {
-        if (positionals.length !== 1 || !values.shots || !values.check)
+        if (positionals.length !== 1 || !values.shots || !values.check === !values.out)
             throw new TypeError(USAGE);
         const shots = values.shots.map((s) =>
         {
             const [, label = 'built', dir] = /^(?:([\w-]+)=)?(.*)$/s.exec(s);
             return { label, dir };
         });
-        const { errors, text } = await checkFlow(positionals[0], { shots, draft: values.draft });
+        const options = { shots, draft: values.draft, out: values.out, version: values.version, date: values.date };
+        let got;
+        if (values.check)
+            got = await checkFlow(positionals[0], options);
+        else
+        {
+            const browser = await launch();
+            try
+            {
+                got = await flows(browser, positionals[0], options);
+            }
+            finally
+            {
+                await browser.close();
+            }
+        }
+        const { errors, text, index } = got;
         console.log(text);
+        if (index)
+            console.log(index);
         process.exitCode = errors.length ? 1 : 0;
     }
 }
