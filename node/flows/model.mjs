@@ -40,7 +40,9 @@ const listOf = (item, min = 0) => (v, path, what, bad) =>
 {
     if (!Array.isArray(v) || v.length < min)
         return bad(path, `${what} must be a list${min ? ' with something in it' : ''}, not ${Array.isArray(v) ? 'an empty one' : kind(v)}`);
-    v.forEach((x, n) => item(x, [...path, n], `${what}[${n}]`, bad));
+    /* By index: forEach would pass over a hole in a caller's array. */
+    for (let n = 0; n < v.length; n++)
+        item(v[n], [...path, n], `${what}[${n}]`, bad);
 };
 const map = (item) => (v, path, what, bad) =>
 {

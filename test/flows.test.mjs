@@ -201,6 +201,12 @@ test('a self-arrow beside an end is no second way out; an unknown target is a wa
     assert.deepEqual(codes(unknown.errors), ['unknown-target'], unknown.text);
 });
 
+test('a hole in a list of a flow given as an object is told', async () =>
+{
+    const got = await checkFlow({ title: 'X', start: new Array(1), groups: [] }, { shots: [{ label: 'built', pictures: [] }] });
+    assert.deepEqual(codes(got.errors), ['schema'], got.text);
+});
+
 test('only schema errors: it says that nothing else was checked', async () =>
 {
     const got = await run(edit('title: Small', 'title: ""'), {});
