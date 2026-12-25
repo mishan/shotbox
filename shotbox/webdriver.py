@@ -2,6 +2,7 @@
 already running somewhere, and the little of the protocol `walk` needs."""
 
 import base64
+import contextlib
 import http.client
 import json
 import urllib.error
@@ -28,6 +29,15 @@ class Silent(Exception):
     """Nothing, or nonsense, from the driver: no use asking it more."""
 
 
+@contextlib.contextmanager
+def understood():
+    try:
+        yield
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Silent("what answered isn't a WebDriver") from None
+
+
+@understood()
 def ask(url, method="GET", body=None, timeout=None):
     request = urllib.request.Request(url, method=method, headers={"Content-Type": "application/json"},
                                      data=None if body is None else json.dumps(body).encode())
@@ -45,8 +55,6 @@ def ask(url, method="GET", body=None, timeout=None):
         raise Silent(f"the browser stopped answering: nothing in {timeout or ANSWER} s") from None
     except (OSError, http.client.HTTPException) as e:
         raise Silent(f"the browser can't be reached: {getattr(e, 'reason', e)}") from None
-    except (ValueError, KeyError, TypeError, AttributeError):
-        raise Silent("what answered isn't a WebDriver") from None
 
 
 class Running:
@@ -73,9 +81,10 @@ class Running:
 class Browser:
     def __init__(self, url, capabilities):
         got = ask(url + "/session", "POST", {"capabilities": {"alwaysMatch": capabilities}}, START)
-        self.url, caps = f"{url}/session/{got['sessionId']}", got["capabilities"]
-        self.name = " ".join(str(caps[k]) for k in ("browserName", "browserVersion", "platformName")
-                             if caps.get(k))
+        with understood():
+            self.url, caps = f"{url}/session/{got['sessionId']}", got["capabilities"]
+            self.name = " ".join(str(caps[k]) for k in ("browserName", "browserVersion", "platformName")
+                                 if caps.get(k))
 
     def post(self, path, timeout=None, **body):
         return ask(f"{self.url}/{path}", "POST", body, timeout)
@@ -88,7 +97,8 @@ class Browser:
         return self.post("execute/sync", script=script, args=args)
 
     def css(self, selector):
-        return [e[ELEMENT] for e in self.post("elements", using="css selector", value=selector)]
+        with understood():
+            return [e[ELEMENT] for e in self.post("elements", using="css selector", value=selector)]
 
     def click(self, element):
         self.post(f"element/{element}/click")
@@ -107,7 +117,8 @@ class Browser:
         return ask(self.url + "/title")
 
     def picture(self):
-        return base64.b64decode(ask(self.url + "/screenshot"))
+        with understood():
+            return base64.b64decode(ask(self.url + "/screenshot"))
 
     def quit(self):
         ask(self.url, "DELETE")

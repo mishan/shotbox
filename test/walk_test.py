@@ -85,6 +85,8 @@ class StandIn(Quiet):
     def answer(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
         path, status, value = self.path, 200, None
+        if path.startswith("/odd"):
+            return self.reply(b'{"value": 7}', kind="application/json")
         if path == "/session":
             value = {"sessionId": "s", "capabilities": {"browserName": "stand-in"}}
         elif path.endswith("/url") and body["url"].endswith("/hang"):
@@ -137,8 +139,8 @@ class Bench:
         self.count += 1
         self.out = self.tmp / f"out{self.count}"
         path = self.tmp / f"walk{self.count}.toml"
-        path.write_text(f"site = {json.dumps(site or f'http://localhost:{self.site}')}\n" + "".join(
-            "[[step]]\n" + "".join(f"{k} = {toml(v)}\n" for k, v in s.items()) for s in steps))
+        path.write_text(f"site = {json.dumps(site or f'http://localhost:{self.site}')}\n" + ("".join(
+            "[[step]]\n" + "".join(f"{k} = {toml(v)}\n" for k, v in s.items()) for s in steps) or "step = []\n"))
         return [SB, "walk", str(path), *(x for n in on for x in ("--on", n)), "--out", str(self.out)]
 
     def walk(self, steps, *on, **kw):
@@ -242,6 +244,21 @@ def stand_in(b, driver):
     check(got == (0, [[W]]), f"a webdriver target is one already running {got} {b.said}")
 
 
+    b.targets(odd={**driver, "url": driver["url"] + "/odd"}, one=driver)
+    got = b.walk([{"name": "x", "go": "/"}], "odd", "one")
+    check(got == (2, [[N], [W]]) and "isn't a WebDriver" in b.why(0),
+          f"an odd answer to a start leaves the other targets be {got} {b.why(0)}")
+    odd = webdriver.Browser.__new__(webdriver.Browser)
+    odd.url = driver["url"] + "/odd"
+    for what in (lambda: odd.css("a"), odd.picture):
+        try:
+            what()
+            said = ""
+        except webdriver.Silent as e:
+            said = str(e)
+        check("isn't a WebDriver" in said, "an odd answer is one that says nothing")
+
+
 def refused(b, driver):
     b.targets(one=driver)
     go = {"name": "x", "go": "/"}
@@ -252,6 +269,7 @@ def refused(b, driver):
             ("go of its own", [{"name": "x", "see": "y", "apart": True}], {}),
             ("need each other", [{"name": "x", "type": "y"}], {}),
             ("no such thing", [{**go, "tpa": "y"}], {}),
+            ("one [[step]] or more", [], {}),
             ("isn't set", [{**go, "type": {"secret": "UNSET_ONE"}, "into": "y"}], {})):
         got = b.walk(steps, "one", **kw)
         check(got == (2, []) and what in b.said and not b.leaks() and not b.out.exists(),

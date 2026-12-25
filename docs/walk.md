@@ -64,5 +64,5 @@ reason, or the walk itself is wrong.
 `type = { secret = "NAME" }` types what the variable `NAME` holds, and only
 into a password field. Its value is replaced by `[NAME]` in all that's told.
 No picture is taken of a page that shows it as text, and that step is broken.
-What a page draws on a canvas or shows in another site's frame isn't seen,
-so use a test account's.
+What a page draws on a canvas, shows in another site's frame or shows only
+for the moment the picture is taken isn't seen, so use a test account's.

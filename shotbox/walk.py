@@ -138,7 +138,7 @@ def read(path):
     """The walk's site and steps, or why it can't be one."""
     walk = targets.toml(path)
     site, steps = walk.get("site"), walk.get("step")
-    if {*walk} != {"site", "step"} or not isinstance(site, str) or not isinstance(steps, list):
+    if {*walk} != {"site", "step"} or not isinstance(site, str) or not steps or not isinstance(steps, list):
         raise SessionError(f"{path}: a walk is a site and one [[step]] or more, and nothing else")
     for n, step in enumerate(steps, 1):
         def no(why, n=n):
