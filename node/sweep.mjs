@@ -21,29 +21,16 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { stripVTControlCharacters } from 'node:util';
 
 import { KINDS, checkIgnores, layout } from './layout.mjs';
+import { checkPages, each, load, settle, tabs, views as viewsOf, why } from './visit.mjs';
 
 const CROP = { margin: 12, width: 480, height: 320 };
-/* How long what's moving gets to stop. */
-const STILL_MS = 3000;
 
 /* A row's place in its list is no part of the fault: next time another row
    has the long name. A menu's items are each their own. */
 const anyRow = (id) => /\bnav\b/.test(id) ? id
     : id.replace(/\b(li|tr|option|dd|dt|article)(\[[^\]]*\])?:nth-of-type\(\d+\)/g, '$1$2');
-
-const settle = (page) => page.evaluate(async (most) =>
-{
-    const late = new Promise((ok) => setTimeout(ok, most));
-
-    /* What a scroll or a load sets off starts with the next frame. */
-    await Promise.race([late, new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))]);
-    const ends = document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity);
-
-    await Promise.race([late, Promise.all([document.fonts.ready, ...ends.map((a) => a.finished.catch(() => {}))])]);
-}, STILL_MS);
 
 /* What a group's elements have in common on this page. What differs among
    them, as widths of names do, is their content's and is left out. */
@@ -99,7 +86,6 @@ const collect = (list, key) =>
         by.set(key(v), [...by.get(key(v)) ?? [], v]);
     return by;
 };
-const each = (list, key) => [...new Set(list.map(key))];
 
 /* The pages a line of the saved list is about, by the names there are, since
    a name may have anything in it. */
@@ -195,16 +181,8 @@ export async function sweep (context, pages, {
     touch, kinds, ignore = [], out = null, known = null, save = false,
 } = {})
 {
-    if (!pages.length || each(pages, (p) => p.name).length !== pages.length)
-        throw new TypeError(`sweep: pages need names of their own: ${pages.map((p) => p.name).join(', ')}`);
+    checkPages('sweep', context, pages, textSizes, { widths, themes, kinds });
     pages.forEach((p) => checkIgnores([...ignore, ...p.ignore ?? []]));
-    /* Nothing looked at would be nothing wrong, and saved as that. */
-    for (const [what, list] of Object.entries({ widths, themes, textSizes, kinds }))
-        if (list?.length === 0)
-            throw new TypeError(`sweep: ${what} is empty`);
-    if (textSizes.some((t) => t !== 100) && [context, ...pages.flatMap((p) => p.context ?? [])]
-        .some((c) => (c.browser()?.browserType().name() ?? 'chromium') !== 'chromium'))
-        throw new TypeError('sweep: only Chromium lets a text size be set');
     /* A list that isn't there is a mistake, and not an empty one. */
     const before = new Set(known && !save ? JSON.parse(await fs.readFile(known, 'utf8')) : []);
     const start = Date.now(), views = [], faults = new Map(), unsure = new Map(), crops = new Map(), idle = new Map();
@@ -215,21 +193,7 @@ export async function sweep (context, pages, {
         await fs.mkdir(path.join(out, 'crops'), { recursive: true });
     }
 
-    /* A tab for each context, so for each person signed in. */
-    const tabs = new Map();
-    const tab = async (of) =>
-    {
-        const page = await of.newPage();
-        try
-        {
-            return { page, chrome: textSizes.some((t) => t !== 100) && await of.newCDPSession(page) };
-        }
-        catch (e)
-        {
-            await page.close();
-            throw e;
-        }
-    };
+    const open = tabs(textSizes);
     const note = (map, view, finding, key = `${view.page}: ${anyRow(finding.id)}`) =>
     {
         if (!map.has(key))
@@ -276,57 +240,29 @@ export async function sweep (context, pages, {
     };
     const visit = async (view, p) =>
     {
-        const { width, theme, textSize } = view, of = p.context ?? context;
-        if (!tabs.has(of))
-            tabs.set(of, await tab(of));
-        const { page, chrome } = tabs.get(of);
+        const tab = await open.of(p.context ?? context), { page } = tab;
 
-        await page.setViewportSize({ width, height });
-        await page.emulateMedia({ colorScheme: theme });
-        if (chrome)
-            await chrome.send('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * textSize / 100), fixed: Math.round(13 * textSize / 100) } });
-
-        /* From elsewhere, or an address with a # in it wouldn't load again. */
-        await page.goto('about:blank');
-        const answer = await page.goto(p.url);
-        let first = answer?.request();
-        while (first?.redirectedFrom())
-            first = first.redirectedFrom();
-        if (answer && !answer.ok())
-            throw new Error(`answered ${answer.status()}`);
-        await settle(page);
-        /* A sign-in page has none of the faults of the page asked for. */
-        const asked = new URL(first?.url() ?? page.url()), came = new URL(page.url()), hash = /#.*/.exec(p.url)?.[0];
-        /* What it asks for may be used and taken off, but not changed. */
-        const other = [...asked.searchParams].some(([k]) => came.searchParams.has(k)
-            && JSON.stringify(asked.searchParams.getAll(k)) !== JSON.stringify(came.searchParams.getAll(k)));
-        if (asked.host !== came.host || asked.pathname !== came.pathname || other || hash && hash !== came.hash)
-            throw new Error(`went to ${asked.host === came.host ? '' : came.origin}${came.pathname}${came.search}${came.hash}`);
-        if (p.open)
-        {
-            await p.open(page, view);
-            await settle(page);
-        }
+        await load(tab, p, view, height);
         view.groups = await page.evaluate(measureGroups, groups);
         await look(page, view, p);
     };
 
     try
     {
-        for (const p of pages)
-            for (const textSize of textSizes)
-                for (const theme of themes)
-                    for (const width of widths)
-                    {
-                        const view = { page: p.name, width, theme, textSize, groups: {} };
-                        views.push(view);
-                        await visit(view, p).catch((e) => note(faults, view,
-                            { id: `page ${p.url}`, kind: 'page', selector: 'html', name: '', box: null, detail: `${p.url}: ${stripVTControlCharacters(e.message).split('\n')[0]}` }));
-                    }
+        for (const [p, at] of viewsOf(pages, { widths, themes, textSizes }))
+        {
+            const view = { ...at, groups: {} };
+            views.push(view);
+            await visit(view, p).catch(async (e) =>
+            {
+                note(faults, view, { id: `page ${p.url}`, kind: 'page', selector: 'html', name: '', box: null, detail: `${p.url}: ${why(e)}` });
+                await open.drop(p.context ?? context);
+            });
+        }
     }
     finally
     {
-        await Promise.all([...tabs.values()].map(({ page }) => page.close()));
+        await open.close();
     }
 
     /* What a page that wasn't looked at has, or has no more, nobody knows;

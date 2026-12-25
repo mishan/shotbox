@@ -8,6 +8,7 @@
     ".": "./node/index.mjs",
     "./a11y": "./node/a11y.mjs",
     "./serve": "./node/serve.mjs",
+    "./before-after": "./node/before-after.mjs",
     "./check": "./node/check.mjs",
     "./dress": "./node/dress.mjs",
     "./errors": "./node/errors.mjs",
@@ -19,6 +20,7 @@
     "./layout": "./node/layout.mjs",
     "./mutate": "./node/mutate.mjs",
     "./sealed": "./node/sealed.mjs",
+    "./shoot": "./node/shoot.mjs",
     "./sweep": "./node/sweep.mjs",
     "./taps": "./node/taps.mjs"
   },

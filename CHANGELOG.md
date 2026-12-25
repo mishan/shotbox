@@ -72,6 +72,13 @@
   picture of it. It compares what should be the same from page to page, such
   as a row's photo, and with a list saved at the last release only what's
   new is left to look at.
+- `shoot(context, pages)` and `beforeAfter(browser, before, after)` in the Node
+  package take a picture of each page at each width, theme and text size from
+  two builds, and of its window from top to end, and make one HTML page of what
+  changed: the most changed first, cropped to the change, to flip by a tap or a
+  swipe on a phone. It works offline, and says what couldn't be drawn, what was
+  masked, and which pages can't be vouched for: still loading, a piece that
+  failed, a box that scrolls.
 - `flicker --frames DIR` keeps the watch, each picture that changed and
   when, and `flicker --from DIR` looks at it again with no session or
   display: the same lines, warnings and exit status as live. In Python,

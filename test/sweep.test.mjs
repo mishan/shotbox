@@ -301,6 +301,10 @@ test('sweep: at the browser\'s larger text, and with a menu open', { skip: why }
 
     assert.deepEqual(brief(faults), ['cut text 400 px, 200% text', 'cut menu 400 px']);
 
+    /* A picture of a long page puts the size back. */
+    const { faults: [small] } = await over({ a: '<p style="height:3000px">Fine</p>' }, { widths: [400], textSizes: [200] }, { a: { open: (page) => page.screenshot({ fullPage: true }) } });
+    assert.match(small?.detail ?? '', /its text didn't stay at 200%/);
+
     /* A part of a pixel, for either of its two sizes, is refused. */
     assert.deepEqual((await over({ a: '<p>Fine</p>' }, { widths: [400], textSizes: [110, 125, 150] })).faults, []);
 });
@@ -309,6 +313,25 @@ test('sweep: what comes in moving has stopped first', { skip: why }, async () =>
 {
     const { faults, notes } = await over({ a: '<style>@keyframes in { from { width: 50px } }</style><p style="overflow:hidden;white-space:nowrap;animation:in .5s">Words here</p>' }, { widths: [400] });
     assert.deepEqual([faults, notes], [[], []]);
+});
+
+test('sweep: a page that failed does nothing to the next, and one that never comes is given up', { skip: why }, async () =>
+{
+    /* Its steps go on after it has failed. */
+    const late = async (page) =>
+    {
+        setTimeout(() => page.evaluate((cut) => { document.body.innerHTML = cut; }, CUT).catch(() => {}), 1200);
+        throw new Error('no menu');
+    };
+    const { faults } = await over({ a: '<p>Fine</p>', b: `<p>Fine</p><script>onload = () => { document.body.animate([{ opacity: 1 }, { opacity: 1 }], 2500); };</script>` }, { widths: [400] }, { a: { open: late } });
+    assert.deepEqual(brief(faults), ['page a 400 px']);
+
+    const never = await browser.newContext({ baseURL: 'http://site.test' });
+    never.setDefaultNavigationTimeout(0);
+    await never.route('**/*', () => {});
+    const { faults: [slow] } = await sweep(never, [{ name: 'a', url: '/' }], { widths: [400] });
+    await never.close();
+    assert.match(slow.detail, /30000ms/);
 });
 
 test('sweep: a page seen by somebody else', { skip: why }, async () =>

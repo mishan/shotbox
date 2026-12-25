@@ -5,7 +5,8 @@ pieces several projects had copied between them:
 
 ```js
 import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
-         dress, film, frames, steady, accessible, mutated, sweep, taps, checkFlow } from 'shotbox';
+         dress, film, frames, steady, accessible, mutated, sweep,
+         shoot, beforeAfter, taps, checkFlow } from 'shotbox';
 ```
 
 - `serve(dir, port = 0)`: a static server on localhost that serves ES
@@ -21,6 +22,9 @@ import { serve, checks, pageErrors, layout, launch, until, gif, sealed,
   page as it stands: [Layout](#layout).
 - `sweep(context, pages, options)`: that for every page at every width, theme
   and text size, against the last release's list: [Sweep](#sweep).
+- `shoot(context, pages, options)` and `beforeAfter(browser, before, after,
+  options)`: one HTML page of what a change did to every screen:
+  [Before and after](#before-and-after).
 - `checkFlow(flow, { shots, draft })`: a feature's screens and the ways
   between them, checked against their pictures: [Flows](#flows).
 - `launch(cmd, args)`: a program in its own process group, with `kill()`
@@ -208,6 +212,162 @@ without `save`, it throws.
 
 `out` gets `report.txt`, `report.json` and `crops`, a picture of each fault
 no bigger than 480 by 320. `notes` are `layout`'s, and never fail anything.
+
+## Before and after
+
+```js
+const pages = [
+    { name: 'home', url: '/' },
+    { name: 'menu', url: '/', open: (page) => page.click('#menu') },
+];
+const options = { widths: [390, 768, 1280], themes: ['light', 'dark'], textSizes: [100, 200],
+                  mask: [{ selector: '.online', reason: 'who is on just now' }] };
+for (const [out, baseURL] of [['before', oldBuild], ['after', newBuild]])
+{
+    const context = await browser.newContext({ baseURL });
+    console.log((await shoot(context, pages, { ...options, out })).text);
+    await context.close();
+}
+const { text, index } = await beforeAfter(browser, 'before', 'after', {
+    out: 'before-after', title: 'Larger photos in lists',
+    versions: ['main, 1a2b3c4', 'larger-photos, 5d6e7f8'], date: 'January 5, 2026',
+});
+```
+
+`shoot` goes over the pages as `sweep` does and leaves a folder, so the two
+builds needn't run at once, or on one day; on one machine, though, or the
+fonts differ. `beforeAfter` makes `before-after/index.html` of two such
+folders, with its pictures beside it. It asks nothing of the network, so the
+folder can be zipped, or put on any static server. `out` must be new each run:
+`sweep` replaces its own `out/crops`, but these refuse a folder with anything
+in it.
+
+The page has what couldn't be drawn on both sides at the top, a new page and
+one that's gone among it, then what can't be vouched for, then each page that
+changed, the most changed first, cropped to the change. A tap or a swipe flips
+it in place; there's a slider, and side by side on a wide screen. Where no
+difference was found is a number with the list behind it. How much is the
+pixels that differ, against one screen. These don't count, and the page says
+so: rows that only moved up or down, a color one level off, and, beside another
+change, a single row of the background more or less, which is how a browser
+rounds what moved by a part of a pixel. Another such row, as where a line went
+from 1 px to 2, is told on the page's card.
+
+Each page's section has the view it shows in `data-screen`, for a tool that
+keeps comments: `home, 390 px, light, 100% text`, the same in every report
+(without scripts, only the page's name).
+
+**What it doesn't see.** The page is a report for a person to read, not a gate.
+"No difference found" means that none of the pictures differs, place by place,
+and that there's no doubt about either side. It isn't a promise that the page
+is the same. These it can't tell:
+
+- what shows only for a press, a pointer or the focus, unless `open` does it: a
+  hover, a tooltip, a `title`, a closed `details`, a menu, an `alert`;
+- what a box cuts off with no way to scroll to it, a dialog covers, or a field
+  is too short for;
+- what shows for less than half a window of scrolling, between two pictures;
+- what a page does by itself later on: a socket's news still to come, a timer
+  of a minute and a half or more. One that falls due while the page is scrolled
+  may do so at another place in each run, a false difference; on a page that
+  takes over 5 s to load, one of a minute may;
+- what's under something that covers the page within its first minute, as it's
+  there in every picture;
+- slides that a timer changes, but for the one there; what an SVG animates, but
+  for its start;
+- in a closed shadow root, a box that scrolls, a bar, or what never stops
+  moving: they're only pictured;
+- a page that shows the wrong thing at the right address, or an `open` that
+  takes both runs to the same wrong one;
+- a request that was aborted, as by the page's own `AbortSignal.timeout`;
+- what a worker, IndexedDB or a task put off by `scheduler` does by a clock of
+  its own, if it comes later than both looks: some 4 s after the page does;
+- two runs against one build by mistake.
+
+A canvas that counts its frames, or a clock with seconds, may differ from run
+to run with nothing changed: mask it.
+
+**What's looked at.** Each view is one picture of the whole page, to 16,000 px,
+then one of the window at every half of its height going down (less where bars
+cover more than half, so that nothing is under one each time), across too where
+the page is wide, and one more half a window back up from the end, all after
+`open` if there's one. What a bar covers in the first, and what shows only in
+sight or as the page is scrolled, are in the others. The page's clock stands at
+`time` for the first and goes on by 0.6 s at each of these, for what waits for
+a scroll to end. What never stops moving is held at its start, at half its way
+and at each of its keyframes, a picture for each. Where only the window's
+pictures differ, the report shows the pair that differs most and says how far
+down it is. Where the whole page's do, the window's aren't compared, so more
+may have changed than is outlined.
+
+**What can't be vouched for.** No difference is said to be found only if both
+sides are known to be of the page asked for, whole and finished. Otherwise each
+doubt is told beside the view, and its page is counted in the first line, on
+the page and in `text`; `doubted` has them. These are doubts:
+
+- something it asked for hadn't come by a picture (after 5 s of waiting as it
+  loads, or at any one place), or failed: a call, a script, a style, a font, a
+  picture; an error in a script; an element with `aria-busy`; what's still
+  moving; a wait that ran out; a check that wasn't made, for whatever reason;
+- something that came out another way the second time. Each view is looked at
+  twice, 3 s longer the second time, so `open` is done twice too. What the
+  server makes up, and what's told only on a first visit, need a `mask` or a
+  context that has been there;
+- something that showed at first and is in no picture, with nothing in its
+  place, such as a message that goes away by itself or at the first scroll;
+- a page on which nothing shows, or that grows once its end was reached; a place
+  that can't be scrolled to; what's under a bar at the page's top or its end, or
+  always; what never stops moving, with more than 8 keyframes, or going by
+  further than can be seen between two of them, as a long line does;
+- a box, a frame or a row that scrolls, since only what shows of it is in the
+  picture: to see the rest, add a page whose `open` scrolls it. So is a page
+  over 16,000 px, long or wide, which is cut there;
+- something masked on one side only, as when it moved, grew or is gone, or
+  elsewhere the second time; a mask only one run had; a page that `open` took
+  to another path in each.
+
+A doubt that doesn't matter can be taken, with a reason that's listed on the
+page: `accept: [{ doubt: 'still waiting for /listen', reason: 'news as it
+comes' }]`. A string is the whole of one doubt, just as a line of `shoot`'s
+`text` has it after the view, and never a part of one. A RegExp is tried on
+that whole line, its kind too (`failed: /api/me (401)`), so one with an address
+alone takes whatever is said of it. A stream or a long poll whose `still
+waiting for` line is taken as a string isn't waited for; anything else is, for
+up to 5 s. The address is without its query, so taking `/api` lets every call
+to it be, whatever it asks for. A picture taken so may be what the page waits
+for to be loaded.
+
+Runs with another `time`, `height`, `accept` or browser, or the same folder
+twice, are refused.
+
+**What moves by itself.** The page's clock starts some minute (66 s) before
+`time`, noon on January 1, 2026, as it loads. It's put on to `time` before the
+first picture, its timers going off in their turn for the first 20 s and then
+once each, all together, so that every picture has the page at one age, however
+long it took to load; `null` leaves it alone. So a clock says the same in each
+run, and a message that goes away by itself is gone, but a time written as the
+page loads, or what `setInterval` counts, can differ by as long as the server
+took. `Math.random` is seeded, animations (CSS and SVG) are held, videos are at
+their start and reduced motion is asked for. Lazy pictures are loaded, and the
+page is scrolled to its end and back before its picture, but not after `open`.
+The clock is the context's, so give `shoot` a context of its own. On a page
+whose timers go off all the time, such as a game, those due within a second of
+each other may go off together. A page that doesn't answer in 30 s is told as
+not drawn.
+
+A view takes about 7 s, and 2 s more for each window's height the page is long,
+so some 40 s at 16,000 px. It's mostly waiting, but a run draws its views one
+after another, as they share the context's clock.
+
+What the server makes up, what counts as it loads and an animated GIF are for
+`mask`, for all pages or one, with a `reason`. It's gray in the pictures, isn't
+compared, nor 2 px round it, and is listed on the page. Mask a box that keeps
+its size, as what's beside it moves with it. What's `not the same twice in one
+run` needs one; to find the rest, shoot one build twice and join the two.
+
+Pictures are WebP, without loss or at quality 80, whichever is smaller, one
+pixel to a CSS pixel, with no metadata. They show what the page shows: names,
+messages, what's typed in a field.
 
 ## Taps
 

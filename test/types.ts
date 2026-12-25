@@ -16,10 +16,10 @@
 
 import { chromium } from 'playwright';
 
-import { accessible, checks, dress, film, frames, gif, launch, layout, mutated, pageErrors,
-         sealed, serve, steady, sweep, taps, until } from 'shotbox';
-import type { Checks, Dressing, Finding, GifOptions, Launched, Layout, Recorder, Reel,
-              Seal, Sweep, Tap, Taps } from 'shotbox';
+import { accessible, beforeAfter, checks, dress, film, frames, gif, launch, layout, mutated, pageErrors,
+         sealed, serve, shoot, steady, sweep, taps, until } from 'shotbox';
+import type { BeforeAfter, Checks, Dressing, Finding, GifOptions, Launched, Layout, Recorder, Reel,
+              Seal, Shoot, Sweep, Tap, Taps } from 'shotbox';
 import { serve as serveToo } from 'shotbox/serve';
 import { accessible as accessibleToo } from 'shotbox/a11y';
 import { checks as checksToo } from 'shotbox/check';
@@ -33,13 +33,15 @@ import { layout as layoutToo } from 'shotbox/layout';
 import { mutated as mutatedToo } from 'shotbox/mutate';
 import { sealed as sealedToo } from 'shotbox/sealed';
 import { sweep as sweepToo } from 'shotbox/sweep';
+import { shoot as shootToo } from 'shotbox/shoot';
+import { beforeAfter as beforeAfterToo } from 'shotbox/before-after';
 import { taps as tapsToo } from 'shotbox/taps';
 import { checkFlow, flows } from 'shotbox';
 import type { FlowCheck, FlowCheckOptions, FlowPicture, Flows } from 'shotbox';
 import { checkFlow as checkFlowToo } from 'shotbox/flows';
 
 void [serveToo, accessibleToo, checksToo, dressToo, pageErrorsToo, filmToo, framesToo, gifToo,
-      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo, tapsToo, checkFlowToo];
+      launchToo, layoutToo, mutatedToo, sealedToo, sweepToo, shootToo, beforeAfterToo, tapsToo, checkFlowToo];
 
 const picture: FlowPicture = { name: 'a', width: 390, theme: 'light', textSize: 100, failed: null, doubts: ['moving'] };
 const checking: FlowCheckOptions = { shots: [{ label: 'built', pictures: [picture] }], draft: true };
@@ -80,6 +82,11 @@ await layout(page.mainFrame());
 const swept: Sweep = await sweep(context, [{ name: 'home', url: '/', open: (p, view) => p.click(`#w${view.width}`) }],
                                  { widths: [320], themes: ['dark'], textSizes: [200], groups: { photo: 'img' }, known: 'k.json' });
 
+const shot: Shoot = await shoot(context, [{ name: 'home', url: '/', mask: [{ selector: 'time', reason: 'now' }] }],
+                                { out: 'before', textSizes: [100, 200], time: null, accept: [{ doubt: /listen/, reason: 'news' }] });
+const compared: BeforeAfter = await beforeAfter(browser, 'before', 'after', { out: 'page', title: 't', versions: ['a', 'b'], date: 'today' });
+const doubt: string | undefined = compared.doubted[0]?.doubts[0]?.doubt;
+const place: number | undefined = compared.changed[0]?.places[0]?.after.y;
 const tapped: Taps = await taps(page, { target: (n) => n < 9 ? page.locator('.buy') : null, count: 20,
     key: (el) => el.closest('li').id, request: (req, tap) => req.url().endsWith(`/${tap.key}`),
     answered: ({ key }) => ({ gone: `#${key}`, still: 'ul' }), pace: [200, 400], press: 80 });
@@ -112,7 +119,7 @@ await browser.close();
 await seal.close();
 site.close();
 
-void [went, late, swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
+void [went, late, shot.failed, place, doubt, swept.fresh[0]?.where, where, held, failed, home, errors, out, came, why, sofar];
 process.exitCode = t.done();
 
 /* And what it should refuse. */
@@ -123,6 +130,8 @@ void checkFlow('flow.yaml', { shots: [{ label: 'built' }] });
 void flows(await chromium.launch(), 'flow.yaml', { shots: 'shots' });
 // @ts-expect-error: the palette is a number of colors
 void gif('a.webm', 'a.gif', { colors: '64' });
+// @ts-expect-error: a mask says why
+void shoot(context, [], { out: 'a', mask: [{ selector: '.a' }] });
 // @ts-expect-error: an ignore says why
 void layout(page, { ignore: [{ selector: '.a', kind: 'cut' }] });
 // @ts-expect-error: a locator can't be read at the click

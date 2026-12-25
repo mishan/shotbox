@@ -68,6 +68,8 @@ const fromViews = async (dir) =>
         ({ views } = JSON.parse(await fs.readFile(list, 'utf8')));
         if (!Array.isArray(views) || !views.every((v) => v && typeof v === 'object'))
             throw new Error('views is not a list of views');
+        /* shoot() has them by what it looked at, each a list. */
+        views = views.map((v) => ({ ...v, doubts: v.doubts ?? (v.checks && Object.values(v.checks).flat()) }));
         if (!views.every((v) => v.doubts == null || Array.isArray(v.doubts) && v.doubts.every((d) => typeof d === 'string')))
             throw new Error('a view\'s doubts is not a list of texts');
     }

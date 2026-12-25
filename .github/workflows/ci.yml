@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        part: [core, input, a11y, a11y-2, record, browser, mutate]
+        part: [core, input, a11y, a11y-2, record, browser, before-after, before-after-pages, mutate]
         include:
           - {os: ubuntu-26.04, part: a11y}
           - {os: ubuntu-26.04, part: a11y-2}
@@ -108,24 +108,26 @@ jobs:
 
       # Playwright, for the helpers that need a browser. The tests skip
       # rather than fail without it, so CI is where they have to run; they
-      # are in the browser and mutate parts alone, so Chromium is fetched
-      # there only, with its packages, and kept until Playwright changes.
+      # are in the browser, before-after, before-after-pages and mutate parts
+      # alone, so Chromium is fetched there only, with its packages, and kept
+      # until Playwright changes.
       - run: npm ci
-      - if: matrix.part == 'browser' || matrix.part == 'mutate'
+      - if: contains('browser before-after before-after-pages mutate', matrix.part)
         run: npx playwright install-deps chromium
         timeout-minutes: 10
-      - if: matrix.part == 'browser' || matrix.part == 'mutate'
+      - if: contains('browser before-after before-after-pages mutate', matrix.part)
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ env.image }}-${{ hashFiles('package-lock.json') }}
-      - if: matrix.part == 'browser' || matrix.part == 'mutate'
+      - if: contains('browser before-after before-after-pages mutate', matrix.part)
         run: npx playwright install chromium
 
       - run: test/run.sh
         env:
           SHOTBOX_PART: ${{ matrix.part }}
           SHOTBOX_BROWSER: required
+          SHOTBOX_TIMES: 1
           SHOTBOX_WAYLAND: required
           SHOTBOX_A11Y: required
           SHOTBOX_AUDIO: required

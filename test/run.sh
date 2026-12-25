@@ -3679,6 +3679,12 @@ fi
 #: part mutate
 browser mutate "mutated, in a browser"
 
+#: part before-after
+browser before-after "before and after, in a browser"
+
+#: part before-after-pages
+browser before-after-pages "before and after, page by page, in a browser"
+
 #: part browser
 browser browser "browser helpers"
 browser flows "flow files, checked"

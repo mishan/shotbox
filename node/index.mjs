@@ -5,6 +5,7 @@
  */
 
 export { accessible } from './a11y.mjs';
+export { beforeAfter } from './before-after.mjs';
 export { checks } from './check.mjs';
 export { dress } from './dress.mjs';
 export { pageErrors } from './errors.mjs';
@@ -17,5 +18,6 @@ export { layout } from './layout.mjs';
 export { mutated } from './mutate.mjs';
 export { sealed } from './sealed.mjs';
 export { serve } from './serve.mjs';
+export { shoot } from './shoot.mjs';
 export { sweep } from './sweep.mjs';
 export { taps } from './taps.mjs';
