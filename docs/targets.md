@@ -1,0 +1,69 @@
+# Targets
+
+`shotbox target` lends a test a clean machine with a real browser on it.
+Today that is an Android phone in the emulator, with its own Chrome.
+
+```sh
+shotbox target list                      # what's in the config, and whether it could start now
+shotbox target up phone --port 8000      # prints JSON once a press works
+shotbox target act LEASE rotate landscape
+shotbox target down LEASE                # or --all
+```
+
+`up` prints one JSON object: `lease`, `webdriver` (the URL), `capabilities`
+to ask a session for, `ports`, and the `actions` it supports. Any WebDriver
+client drives it. In the guest, `http://localhost:8000` is this machine's
+port 8000, which browsers trust as they do https.
+
+## The config
+
+`~/.config/shotbox/targets.toml`, a table for each target:
+
+```toml
+[phone]
+kind = "android"
+sdk = "/opt/android-sdk"                    # with platform-tools, emulator and the image
+image = "android-37.2/google_apis/x86_64"   # under the SDK's system-images
+chromedriver = "/opt/chromedriver"          # of the image's Chrome's major version
+memory_gb = 6      # refuse to start with less free (default 6)
+ram_mb = 4096      # the phone's own (default 4096)
+cores = 4
+```
+
+It needs Python 3.11, the user's systemd, bubblewrap and `/dev/kvm`. The
+image has to be one whose Chrome lets itself be debugged, as `google_apis`
+ones do. The wrong chromedriver fails `up`, which says which Chrome it met.
+
+## Leases
+
+A lease ends at `down`, when the process that ran `up` ends (`--owner PID`
+names another: in a script, a shell that lasts), or when its time is up,
+counted from asking (`--for 90s`, `30m`, `2h`; 30 minutes by default). It
+is a unit of the user's systemd, `shotbox-target-LEASE`, so all it started
+ends with it. One target has one lease at a time; another `up` fails,
+naming it.
+
+The first `up` boots the phone and keeps a snapshot, under
+`~/.local/state/shotbox/targets`, about 5 GB. Each lease resumes a copy,
+dropped at the end, so it takes that much disk again while it's on.
+
+## Its network
+
+The phone reaches the ports it was given and nothing else: not this
+machine's others, the LAN or the internet. `--internet` lets it reach the
+web, by an HTTP proxy that refuses this machine and its networks. What
+ignores the system's proxy, and IPv6, stay cut off.
+
+## Actions
+
+| Action | |
+| --- | --- |
+| `back`, `home` | the system's own |
+| `keyboard` | prints `shown` or `hidden` |
+| `text-size 1.3` | the system's, times the usual |
+| `rotate portrait`, `landscape` | |
+| `theme dark`, `light` | |
+| `permission allow`, `deny` | answers the question on screen; Chrome's, in English |
+| `screenshot FILE` | the whole screen, a PNG |
+
+An action a target doesn't support exits 77, for a test to skip by name.

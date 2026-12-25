@@ -680,6 +680,11 @@ Sessions for an agent, over MCP: [mcp.md](mcp.md).
 A browser test run against small changes to its page, to find one that
 is brittle or blind: [mutate.md](mutate.md).
 
+## target
+
+A clean phone's browser, on a lease, for a WebDriver test:
+[targets.md](targets.md).
+
 ## Session options
 
 `shoot`, `run` and `start` take the session options: `--screen WxH`

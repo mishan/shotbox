@@ -627,6 +627,38 @@ def sandboxed_pid(fd, proc, timeout=5):
         return proc.pid
 
 
+def own_network(env=None):
+    """A network namespace for programs to join, so they reach each other
+    and nothing else: a process sleeping in it, which bwrap makes, bringing
+    its loopback up, and its pid. A namespace of each program's own would
+    keep them apart too."""
+    r, w = os.pipe()
+    proc = subprocess.Popen(["bwrap", "--dev-bind", "/", "/", "--unshare-user",
+                             "--unshare-net", "--info-fd", str(w), "--", "sleep", "infinity"],
+                            pass_fds=(w,), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            env=env, start_new_session=True)
+    os.close(w)
+    pid = sandboxed_pid(r, proc)
+    if proc.poll() is not None or pid == proc.pid:
+        slow = proc.poll() is None
+        if slow:
+            proc.kill()
+            proc.wait()
+        said = proc.stderr.read().decode(errors="replace").strip()
+        raise SessionError("a network of its own needs bubblewrap to make a network namespace, "
+                           "and it can't here (are unprivileged user namespaces "
+                           "allowed?): " + (said or "it didn't say it had one in 5s"
+                                            if slow else said or f"status {proc.returncode}"))
+    return proc, pid
+
+
+def in_network(pid, cmd):
+    """`cmd`, to run in own_network()'s."""
+    return [shutil.which("nsenter") or "nsenter", "-t", str(pid), "-U", "-n",
+            "--preserve-credentials", "--", *cmd]
+
+
 class Session(Screen):
     """A sealed session, and its display: everything a Screen does works on
     it once it's entered. `failed`, as for a Screen. With `display` off, it
@@ -1288,30 +1320,8 @@ class Session(Screen):
         return got
 
     def _start_net(self):
-        """A network namespace of the session's own, for every program it
-        runs to join, so they reach each other and nothing else: a process
-        sleeping in it, which bwrap makes, bringing its loopback up. A
-        namespace of each program's own would keep them apart too."""
-        r, w = os.pipe()
-        proc = subprocess.Popen(["bwrap", "--dev-bind", "/", "/", "--unshare-user",
-                                 "--unshare-net", "--info-fd", str(w), "--", "sleep", "infinity"],
-                                pass_fds=(w,), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                env=self._known_env(), start_new_session=True)
-        os.close(w)
+        proc, self._net_pid = own_network(self._known_env())
         self._procs.append(proc)
-        pid = sandboxed_pid(r, proc)
-        if proc.poll() is not None or pid == proc.pid:
-            slow = proc.poll() is None
-            if slow:
-                proc.kill()
-                proc.wait()
-            said = proc.stderr.read().decode(errors="replace").strip()
-            raise SessionError("--net loopback needs bubblewrap to make a network namespace, "
-                               "and it can't here (are unprivileged user namespaces "
-                               "allowed?): " + (said or "it didn't say it had one in 5s"
-                                                if slow else said or f"status {proc.returncode}"))
-        self._net_pid = pid
 
     def _probe_sandbox(self):
         """Run programs under bubblewrap if it can make a sandbox here. Gamepads
@@ -1448,8 +1458,7 @@ class Session(Screen):
                 kw["pass_fds"] = (*kw.get("pass_fds", ()), w)
                 cmd = [*self._sandbox(), "--info-fd", str(w), "--", *cmd]
             if self._net_pid:
-                cmd = [shutil.which("nsenter") or "nsenter", "-t", str(self._net_pid), "-U", "-n",
-                       "--preserve-credentials", "--", *cmd]
+                cmd = in_network(self._net_pid, cmd)
             if self._slice:
                 cmd = self._slice.wrap(cmd, self.env)
             proc = subprocess.Popen(cmd, env=self.env, stdout=out, stderr=out,

@@ -1,0 +1,487 @@
+"""`shotbox target`: a clean phone or another machine's browser, on a lease.
+
+A lease is a unit of the user's systemd with a process of ours in it, the
+keeper. What a target starts stays in the unit, so ending the unit ends all
+of it, whoever asks, and however the keeper goes. The database says who
+holds which target; whether a lease is still on is the unit's to say.
+
+What a kind of target needs is its adapter's, a class made with the target's
+config, with:
+  actions     the names `act` takes
+  memory_gb   what it needs free
+  lacks()     why it can't start here, or None
+  start(l)    start it, given a Lease, and return, once a press works, what
+              `up` prints: at least webdriver (a port in the lease's
+              network) and capabilities
+  act(l, info, action, args)   do one, given what start returned
+"""
+
+import argparse
+import importlib
+import ipaddress
+import json
+import os
+import re
+import secrets
+import select
+import shutil
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from contextlib import closing
+from pathlib import Path
+
+from .session import SessionError, in_network, own_network
+
+KINDS = {"android": "shotbox.android:Android"}
+UNSUPPORTED = 77    # what automake's tests, and others since, exit with to be skipped
+
+
+def home(kind, default):
+    return Path(os.environ.get(f"XDG_{kind}_HOME") or Path.home() / default) / "shotbox"
+
+
+def config():
+    path = home("CONFIG", ".config") / "targets.toml"
+    try:
+        import tomllib
+    except ImportError:
+        raise SessionError("targets need Python 3.11 or later, to read their config") from None
+    try:
+        return tomllib.loads(path.read_text())
+    except FileNotFoundError:
+        raise SessionError(f"no targets: there's no {path}") from None
+    except (OSError, ValueError) as e:
+        raise SessionError(f"{path}: {e}") from None
+
+
+def adapter(name, conf):
+    if not re.fullmatch(r"[\w-]+", name):
+        raise SessionError(f"target {name!r}: a name is letters, digits, - and _")
+    kind = conf.get("kind", "") if isinstance(conf, dict) else ""
+    module, _, cls = KINDS.get(kind, kind).partition(":")
+    try:
+        return getattr(importlib.import_module(module), cls)(conf)
+    except (ImportError, AttributeError, ValueError):
+        raise SessionError(f"target {name}: no kind {kind!r}") from None
+    except KeyError as e:
+        raise SessionError(f"target {name}: its config has no {e}") from None
+
+
+def database():
+    state = home("STATE", ".local/state")
+    state.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(state / "targets.db", timeout=30, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute("CREATE TABLE IF NOT EXISTS leases (id TEXT PRIMARY KEY, target TEXT UNIQUE NOT "
+               "NULL, asked TEXT NOT NULL, net INTEGER, info TEXT, error TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS bases (target TEXT PRIMARY KEY, made TEXT NOT NULL)")
+    return db
+
+
+def unit(lease):
+    return f"shotbox-target-{lease}.service"
+
+
+def systemctl(*args):
+    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
+
+
+def on(lease):
+    """Whether any of it may still run: a unit that's stopping is."""
+    return systemctl("is-active", unit(lease)).stdout.strip() in (
+        "active", "activating", "deactivating")
+
+
+def holder(db, target):
+    """The lease on it, if there is one; one that ended is forgotten."""
+    row = db.execute("SELECT id FROM leases WHERE target = ?", (target,)).fetchone()
+    if row and on(row["id"]):
+        return row["id"]
+    db.execute("DELETE FROM leases WHERE target = ?", (target,))
+
+
+def free_gb():
+    kb = re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]
+    return int(kb) / 2**20
+
+
+def why_not(db, name, a):
+    held = holder(db, name)
+    if held:
+        return f"lease {held} has it"
+    for program in ("systemd-run", "bwrap", "nsenter"):
+        if not shutil.which(program):
+            return f"there's no {program}"
+    if systemctl("show-environment").returncode:
+        return "there's no systemd of the user's to run it in"
+    if free_gb() < a.memory_gb:
+        return f"it needs {a.memory_gb:g} GB of memory free, and {free_gb():.1f} GB is"
+    return a.lacks()
+
+
+def born(pid):
+    """When a process started, which tells it from a later one of its pid."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    return stat[stat.rindex(")") + 2:].split()[19]
+
+
+class Lease:
+    """What an adapter starts a target with."""
+
+    def __init__(self, row):
+        self.id, self.target, self.net = row["id"], row["target"], row["net"]
+        self.asked = json.loads(row["asked"])
+        state = home("STATE", ".local/state") / "targets"
+        self.scratch = state / self.id          # gone with the lease
+        self.base = state / f"base-{self.target}"   # the clean snapshot
+
+    def base_is(self, made):
+        with closing(database()) as db:
+            row = db.execute("SELECT made FROM bases WHERE target = ?", (self.target,)).fetchone()
+        return bool(row) and row["made"] == made
+
+    def new_base(self):
+        with closing(database()) as db:
+            db.execute("DELETE FROM bases WHERE target = ?", (self.target,))
+        shutil.rmtree(self.base, ignore_errors=True)
+        self.base.mkdir(parents=True)
+
+    def base_done(self, made):
+        with closing(database()) as db:
+            db.execute("INSERT INTO bases VALUES (?, ?)", (self.target, made))
+
+    def spawn(self, cmd, net=None, **kw):
+        """Start `cmd` in the lease's network, or another own_network() made;
+        its output is the lease's log."""
+        return subprocess.Popen(in_network(net or self.net, cmd), stdin=subprocess.DEVNULL, **kw)
+
+    def run(self, cmd, timeout=60, **kw):
+        """What `cmd` prints, in bytes, run in the lease's network."""
+        try:
+            return subprocess.run(in_network(self.net, cmd), stdin=subprocess.DEVNULL, check=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  timeout=timeout, **kw).stdout
+        except subprocess.CalledProcessError as e:
+            said = (e.stderr or e.stdout).decode(errors="replace").strip()
+            raise SessionError(f"{Path(cmd[0]).name} {' '.join(cmd[1:])}: {said}") from None
+        except subprocess.TimeoutExpired:
+            raise SessionError(f"{Path(cmd[0]).name} {' '.join(cmd[1:])}: "
+                               f"no answer in {timeout}s") from None
+
+    def listen(self, port=0):
+        """A listening socket in the lease's network, held out here."""
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            # A socket stays in the network it was made in, whoever holds it.
+            self.run([sys.executable, "-c",
+                      "import socket, sys; "
+                      "s = socket.create_server(('127.0.0.1', int(sys.argv[2]))); "
+                      "c = socket.socket(fileno=int(sys.argv[1])); "
+                      "socket.send_fds(c, [b'.'], [s.fileno()])", str(theirs.fileno()), str(port)],
+                     pass_fds=(theirs.fileno(),))
+            return socket.socket(fileno=socket.recv_fds(ours, 1, 1)[1][0])
+
+    def let_in(self, upstream):
+        """A port in the lease's network whose connections go where
+        `upstream`, given each, connects to outside it."""
+        listener = self.listen()
+        threading.Thread(target=relay, args=(listener, upstream), daemon=True).start()
+        return listener.getsockname()[1]
+
+    def forward(self, port):
+        """A port in the lease's network that is the host's `port`."""
+        return self.let_in(lambda _: socket.create_connection(("localhost", port), 10))
+
+    def expose(self, port):
+        """A port of the host's that is `port` in the lease's network."""
+        listener = socket.create_server(("127.0.0.1", 0))
+        here = listener.getsockname()[1]
+        self.hand(listener, port, self.net)
+        return here
+
+    def hand(self, listener, port, net):
+        """Send `listener`'s connections to `port` in the network `net`."""
+        with listener:
+            self.spawn([sys.executable, "-m", "shotbox.targets", "relay",
+                        str(listener.fileno()), str(port)], net=net,
+                       pass_fds=(listener.fileno(),))
+
+
+def relay(listener, upstream):
+    def pump(a, b):
+        try:
+            while data := a.recv(65536):
+                b.sendall(data)
+            b.shutdown(socket.SHUT_WR)
+        except OSError:
+            for s in (a, b):
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def one(conn):
+        with conn:
+            try:
+                there = upstream(conn)
+            except (OSError, ValueError):
+                return
+            with there:
+                there.settimeout(None)
+                back = threading.Thread(target=pump, args=(there, conn), daemon=True)
+                back.start()
+                pump(conn, there)
+                back.join()
+
+    while True:
+        conn, _ = listener.accept()
+        threading.Thread(target=one, args=(conn,), daemon=True).start()
+
+
+def public(host, port):
+    """A connection to `host`, if it's on the internet: never this
+    machine or a network it's on. IPv4 only, since a LAN's IPv6 addresses
+    look like anyone's."""
+    out = subprocess.run(["ip", "-4", "-j", "addr"], capture_output=True, check=True).stdout
+    near = [ipaddress.ip_network(f"{a['local']}/{a['prefixlen']}", strict=False)
+            for link in json.loads(out) for a in link["addr_info"]]
+    # Connected to by the address that was checked: a second lookup may differ.
+    ip = ipaddress.ip_address(socket.getaddrinfo(host, port, socket.AF_INET)[0][4][0])
+    if not ip.is_global or ip.is_multicast or any(ip in n for n in near):
+        raise OSError(f"{host} is {ip}, which isn't on the internet")
+    return socket.create_connection((str(ip), port), 20)
+
+
+def web(conn):
+    """An HTTP proxy's upstream for what `conn` asks for first."""
+    head = b""
+    while b"\r\n\r\n" not in head:
+        data = conn.recv(65536)
+        if not data or len(head) > 2**20:
+            raise OSError("no request")
+        head += data
+    head, body = head.split(b"\r\n\r\n", 1)
+    first, *lines = head.split(b"\r\n")
+    verb, url, version = first.split(b" ")
+    try:
+        if verb == b"CONNECT":
+            host, port = url.decode().rsplit(":", 1)
+            there = public(host, int(port))
+            conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+            there.sendall(body)
+            return there
+        host, port, path = re.fullmatch(rb"http://([^/:?]+)(?::(\d+))?(.*)", url).groups()
+        there = public(host.decode(), int(port or 80))
+    except (OSError, AttributeError):
+        conn.sendall(b"HTTP/1.1 502 Not on the internet\r\nContent-Length: 0\r\n\r\n")
+        raise OSError("refused") from None
+    # One request a connection: the next may be for another host.
+    lines = [n for n in lines if not re.match(rb"(proxy-)?connection:", n, re.I)]
+    there.sendall(b"\r\n".join([b" ".join([verb, path or b"/", version]), *lines,
+                                b"Connection: close", b"", body]))
+    return there
+
+
+def keep(lease):
+    """The unit's own process: starts the target, and lasts as long as the
+    process it's for."""
+    db = database()
+    db.execute("BEGIN IMMEDIATE")   # once `up` has committed it
+    row = db.execute("SELECT * FROM leases WHERE id = ?", (lease,)).fetchone()
+    db.execute("COMMIT")
+    asked = json.loads(row["asked"])
+    try:
+        owner = os.pidfd_open(asked["owner"])
+    except OSError:
+        return
+    if born(asked["owner"]) != asked["born"]:
+        return
+
+    def watch():
+        select.select([owner], [], [])
+        os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        _, net = own_network()
+        db.execute("UPDATE leases SET net = ? WHERE id = ?", (net, lease))
+        row = db.execute("SELECT * FROM leases WHERE id = ?", (lease,)).fetchone()
+        info = adapter(row["target"], asked["config"]).start(Lease(row))
+        db.execute("UPDATE leases SET info = ? WHERE id = ?", (json.dumps(info), lease))
+    except Exception as e:
+        db.execute("UPDATE leases SET error = ? WHERE id = ?", (str(e) or repr(e), lease))
+        raise
+    threading.Event().wait()
+
+
+def up(a):
+    conf = config().get(a.name)
+    if conf is None:
+        raise SessionError(f"no target {a.name} in the config")
+    kind = adapter(a.name, conf)
+    owner = a.owner or os.getppid()
+    asked = {"config": conf, "ports": a.port, "internet": a.internet,
+             "owner": owner, "born": born(owner)}
+    if asked["born"] is None:
+        raise SessionError(f"there's no process {owner} to hold the lease")
+    # As a failure would, end a lease nobody has been told of.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    lease = secrets.token_hex(4)
+    state = home("STATE", ".local/state") / "targets"
+    log = state / f"{a.name}.log"
+    db = database()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        why = why_not(db, a.name, kind)
+        if why:
+            raise SessionError(f"can't start {a.name}: {why}")
+        (state / lease).mkdir(parents=True)
+        db.execute("INSERT INTO leases (id, target, asked) VALUES (?, ?, ?)",
+                   (lease, a.name, json.dumps(asked)))
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    env = {"PYTHONPATH": ":".join([str(Path(__file__).resolve().parent.parent),
+                                   *filter(None, sys.path)]), "PATH": os.environ["PATH"],
+           "XDG_STATE_HOME": str(state.parent.parent)}
+    try:
+        # Before the commit, or another asker would see a lease with no unit.
+        got = subprocess.run(
+            ["systemd-run", "--user", "--quiet", "--collect", "--service-type=exec",
+             f"--unit={unit(lease)}", f"--property=RuntimeMaxSec={a.seconds}",
+             # Nothing it leaves is kept, so nothing gets to save it.
+             "--property=KillSignal=SIGKILL", f"--property=StandardOutput=truncate:{log}",
+             "--property=StandardError=inherit",
+             f'--property=ExecStopPost=/bin/rm -rf -- "{state / lease}"',
+             *[f"--setenv={k}={v}" for k, v in env.items()],
+             "--", sys.executable, "-m", "shotbox.targets", "keep", lease],
+            capture_output=True, text=True)
+        db.execute("COMMIT")
+        if got.returncode:
+            shutil.rmtree(state / lease, ignore_errors=True)
+            raise SessionError(f"systemd-run: {got.stderr.strip()}")
+        while True:
+            alive = on(lease)
+            row = db.execute("SELECT info, error FROM leases WHERE id = ?", (lease,)).fetchone()
+            if row is None or row["error"] or not alive:
+                said = row and row["error"] or "it ended before it was ready"
+                raise SessionError(f"{a.name} didn't start: {said}; its log is {log}")
+            if row["info"]:
+                break
+            time.sleep(0.2)
+        info = json.loads(row["info"])
+        print(json.dumps({"lease": lease, "target": a.name, **info, "ports": a.port,
+                          "actions": sorted(kind.actions)}), flush=True)
+    except BaseException:
+        end(db, lease)
+        raise
+    return 0
+
+
+def end(db, lease):
+    systemctl("stop", unit(lease))
+    if on(lease):
+        raise SessionError(f"lease {lease} is still on: systemctl --user status {unit(lease)}")
+    db.execute("DELETE FROM leases WHERE id = ?", (lease,))
+
+
+def down(a):
+    db = database()
+    leases = [r["id"] for r in db.execute("SELECT id FROM leases")]
+    if not a.all:
+        if a.lease not in leases:
+            raise SessionError(f"no lease {a.lease}")
+        leases = [a.lease]
+    for lease in leases:
+        end(db, lease)
+    return 0
+
+
+def act(a):
+    db = database()
+    row = db.execute("SELECT * FROM leases WHERE id = ?", (a.lease,)).fetchone()
+    if row is None or not row["info"] or not on(a.lease):
+        raise SessionError(f"no lease {a.lease}, or it has ended")
+    lease = Lease(row)
+    kind = adapter(row["target"], lease.asked["config"])
+    if a.action not in kind.actions:
+        sys.stderr.write(f"shotbox: {row['target']} doesn't support {a.action}, only "
+                         f"{', '.join(sorted(kind.actions))}\n")
+        return UNSUPPORTED
+    said = kind.act(lease, json.loads(row["info"]), a.action, a.args)
+    if said:
+        print(said)
+    return 0
+
+
+def list_(a):
+    db = database()
+    for name, conf in config().items():
+        try:
+            kind = adapter(name, conf)
+            why = why_not(db, name, kind)
+        except SessionError as e:
+            why = str(e)
+        print(f"{name}: " + (f"no: {why}" if why else "ready"))
+    return 0
+
+
+def seconds(text):
+    m = re.fullmatch(r"([1-9]\d*)([smh])", text)
+    if not m:
+        raise argparse.ArgumentTypeError(f"a time is 90s, 30m or 2h, not {text!r}")
+    return int(m[1]) * {"s": 1, "m": 60, "h": 3600}[m[2]]
+
+
+def tcp_port(text):
+    if not (text.isdigit() and 0 < int(text) < 65536):
+        raise argparse.ArgumentTypeError(f"no port {text!r}")
+    return int(text)
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="shotbox target", description="A clean phone or another "
+                                "machine's browser, on a lease: docs/targets.md.")
+    sub = p.add_subparsers(required=True, metavar="COMMAND")
+    q = sub.add_parser("list", help="the config's targets, and whether each could start now")
+    q.set_defaults(run=list_)
+    q = sub.add_parser("up", help="start a clean one, and say how to drive it, in JSON")
+    q.add_argument("name")
+    q.add_argument("--port", type=tcp_port, action="append", default=[], metavar="N",
+                   help="the host's port N, as http://localhost:N there (repeatable)")
+    q.add_argument("--for", type=seconds, default=1800, dest="seconds", metavar="TIME",
+                   help="end it this long after asking: 90s, 30m, 2h (default 30m)")
+    q.add_argument("--internet", action="store_true",
+                   help="let it reach the web, though never the LAN")
+    q.add_argument("--owner", type=int, metavar="PID",
+                   help="end it when this process does (default: what ran this command)")
+    q.set_defaults(run=up)
+    q = sub.add_parser("act", help=f"do what WebDriver can't; exits {UNSUPPORTED} if this "
+                                   "target can't either")
+    q.add_argument("lease")
+    q.add_argument("action")
+    q.add_argument("args", nargs="*")
+    q.set_defaults(run=act)
+    q = sub.add_parser("down", help="end a lease")
+    which = q.add_mutually_exclusive_group(required=True)
+    which.add_argument("lease", nargs="?")
+    which.add_argument("--all", action="store_true", help="every lease of yours")
+    q.set_defaults(run=down)
+    a = p.parse_args(argv)
+    return a.run(a)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "keep":
+        keep(sys.argv[2])
+    else:
+        to = int(sys.argv[3])
+        relay(socket.socket(fileno=int(sys.argv[2])),
+              lambda _: socket.create_connection(("127.0.0.1", to), 10))
