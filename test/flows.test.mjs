@@ -145,6 +145,14 @@ const ROWS = [
     ['what the parser warns of', edit('title: Small', 'title: !new Small'), 'schema', '!new', /tag/i],
     ['a rename no file uses', edit('start:', 'sources: {built: {rename: {old: c}}}\nstart:'), 'unused-mapping', 'old:', /no file is named old/],
     ['a source nobody passes', edit('start:', 'sources: {mokup: {strip: m-}}\nstart:'), 'unused-mapping', 'mokup', /no --shots is labeled mokup/],
+    ['an arrow into a screen marked unreached', edit('title: B\n', 'title: B\n        unreached: kept for later\n'), 'unreachable', 'kept', /b has `unreached`, and an arrow from a leads to it/],
+    ['a group\'s arrow into an unreached screen', edit('title: C', 'title: C\n        unreached: spare'), 'unreachable', 'spare', /c has `unreached`/,
+        { text: (t) => edit('{to: a, say: Home}', '{to: second, say: Home}', edit('{to: second, say: One of these}', '{to: d, say: One}', t)
+            .replace('- {to: a, say: Back}', '- {to: a, say: Back}\n          - {to: e, say: E}\n          - {to: f, say: F}')) }],
+    ['a blank unreached', edit('title: C', 'title: C\n        unreached: ""'), 'schema', '""', /blank/],
+    ['a link to nothing in unreached', edit('title: C', 'title: C\n        unreached: "[[zz]]"'), 'unknown-target', '"[[zz]]"', /names zz/,
+        { text: (t) => edit('- {to: second, say: One of these}', '- {to: d, say: One}', t).replace('- {to: a, say: Back}', '- {to: a, say: Back}\n          - {to: e, say: E}\n          - {to: f, say: F}')
+            .replace('{to: a, say: Home}', '{to: a, say: Home}') }],
     ['an arrow to nothing', edit('{to: b,', '{to: zz,'), 'unknown-target', 'zz', /names zz/, { also: ['unreachable'] }],
     ['a group\'s arrow to nothing', edit('{to: a, say: Home}', '{to: zz, say: Home}'), 'unknown-target', 'zz', /from second names zz/],
     ['a start at nothing', edit('say: Open it}', 'say: Open it}\n  - {to: zz, say: x}'), 'unknown-target', 'zz', /start names zz/],
@@ -199,6 +207,17 @@ test('a self-arrow beside an end is no second way out; an unknown target is a wa
     assert.deepEqual(ended.errors, [], ended.text);
     const unknown = await run(edit('{to: a, say: Back}', '{to: zz, say: Back}'));
     assert.deepEqual(codes(unknown.errors), ['unknown-target'], unknown.text);
+});
+
+test('a screen nothing leads to on purpose says why, and is not unreachable', async () =>
+{
+    const flow = edit('title: F\n', 'title: F\n        unreached: words that exist and are never sent\n',
+        edit('- {to: second, say: One of these}', '- {to: c, say: C}\n          - {to: d, say: D}\n          - {to: e, say: E}'));
+    const got = await run(flow);
+    assert.deepEqual([got.errors, got.warnings], [[], []], got.text);
+    /* Without the reason it is the error it was. */
+    const bare = await run(edit('        unreached: words that exist and are never sent\n', '', flow));
+    assert.deepEqual(codes(bare.errors), ['unreachable'], bare.text);
 });
 
 test('a hole in a list of a flow given as an object is told', async () =>

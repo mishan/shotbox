@@ -68,7 +68,7 @@ const object = (keys, required = []) => (v, path, what, bad) =>
 const arrow = object({ to: id, say: words, by: oneOf('user', 'system', 'other'), short: plain, inferred: flag, diagram: flag }, ['to', 'say']);
 const tone = oneOf('good', 'problem');
 const screen = object({ id, title: plain, about: text, tone, shot: id, source: text, widths: unique(listOf(count, 1)),
-    noShot: words, end: words, go: listOf(arrow) }, ['id', 'title']);
+    noShot: words, end: words, unreached: words, go: listOf(arrow) }, ['id', 'title']);
 const group = object({ id, title: plain, about: text, tone, go: listOf(arrow), screens: listOf(screen) }, ['id', 'title', 'screens']);
 const picture = object({ width: count, theme, textSize: count });
 const flow = object({

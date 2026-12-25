@@ -67,7 +67,7 @@ export const check = ({ flow, at }, { pictures, unparsed, sources }, { labels, d
         g.screens.forEach((s, j) =>
         {
             each(s.go, ['groups', i, 'screens', j, 'go'], s.id);
-            for (const key of ['about', 'noShot', 'end'])
+            for (const key of ['about', 'noShot', 'end', 'unreached'])
                 links(s[key], ['groups', i, 'screens', j, key]);
         });
     });
@@ -89,14 +89,21 @@ export const check = ({ flow, at }, { pictures, unparsed, sources }, { labels, d
         for (const a of [...go, ...group.go ?? []])
             reaches(a.to).forEach((to) => seen.add(to));
     }
+    /* What leads to each screen, itself aside. */
+    const into = new Map(flow.start.flatMap((a) => reaches(a.to)).map((to) => [to, 'start']));
+    for (const s of screens.values())
+        for (const a of [...s.go ?? [], ...s.group.go ?? []])
+            reaches(a.to).filter((to) => to !== s.id).forEach((to) => into.set(to, s.id));
     for (const s of screens.values())
     {
         const where = at([...s.path, 'id']);
         /* One that only comes back here leaves a person where they were. */
         const ways = [...s.go ?? [], ...s.group.go ?? []].some((a) =>
             !screens.has(a.to) && !groups.has(a.to) || reaches(a.to).some((to) => to !== s.id));
-        if (!seen.has(s.id))
+        if (s.unreached === undefined && !seen.has(s.id))
             error('unreachable', where, `no way from start reaches ${s.id}`);
+        if (s.unreached !== undefined && into.has(s.id))
+            error('unreachable', at([...s.path, 'unreached']), `${s.id} has \`unreached\`, and an arrow from ${into.get(s.id)} leads to it`);
         if (!ways && s.end === undefined)
             error('dead-end', where, `${s.id} has no way out: give it \`go\`, or \`end\` with why not`);
         if (ways && s.end !== undefined)

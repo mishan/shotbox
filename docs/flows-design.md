@@ -132,6 +132,7 @@ groups:                             # required; every screen is in exactly one g
         widths: [..]                # optional: narrows expect.widths (a phone-only screen)
         noShot: text                # optional: no picture, and why; listed on the page
         end: text                   # optional: no way out on purpose, and why
+        unreached: text             # optional: nothing leads to it on purpose, and why
         go: [arrow, ...]            # its ways out, in the order people meet them
 questions: [text, ...]              # optional; open questions, [[id]] links
 
@@ -146,9 +147,9 @@ arrow:
 
 Text is plain, escaped on output: blank lines make paragraphs, `[[id]]`
 links to a screen or group and is checked. Links go in `about`, `say`,
-`noShot`, `end` and `questions`; a `title` or `short` takes none. No
-Markdown, no outside links. `title`, `say`, `end` and `noShot` may not be
-blank.
+`noShot`, `end`, `unreached` and `questions`; a `title` or `short` takes none. No
+Markdown, no outside links. `title`, `say`, `end`, `noShot` and `unreached`
+may not be blank.
 
 The format leaves room for the later capture slice: `start` and `go`
 entries will gain an optional `do:` and screens a `heading:`; until then
@@ -200,6 +201,7 @@ questions:
   captured: one picture standing for two states is the one drift no check can
   see.
 - A screen with no button has an `end:` reason rather than a made-up arrow.
+- Words that exist and never come up get an `unreached:` reason, likewise.
 
 ## 6. Checks
 
@@ -218,7 +220,7 @@ The sizes `expect` names are required; others found are shown as variants
 | `schema` | error | unknown key, missing required key, wrong type (an id `404` read as a number), id not `[a-z0-9-]+`, blank text, a link where none goes, a width, theme or text size listed twice, a screen's width that `expect` doesn't have, `expect` without the phone picture's width or theme, YAML the parser refuses or warns of, or nested too deeply. When there is one, nothing else is checked |
 | `duplicate-id` | error | an id used twice across screens and groups |
 | `unknown-target` | error | an arrow, a `start` entry, an `overview` entry, a `rename` target, a screen's `source` or an `[[id]]` names nothing |
-| `unreachable` | error | a screen not reached from `start`; an arrow to a group reaches all its screens |
+| `unreachable` | error | a screen not reached from `start` and without `unreached`, or one with `unreached` that an arrow or a `start` entry leads to; an arrow to a group reaches all its screens |
 | `dead-end` | error | a screen with no way out (its own or its group's) and no `end`, or one with both; an arrow that only leads back to the screen is no way out |
 | `no-shot` | error | a screen without any picture of its name, and no `noShot`; a warning with `--draft` |
 | `missing-variant` | error | a screen without one of `expect`'s width x theme x text size, as narrowed by its `widths`; a warning with `--draft` |
