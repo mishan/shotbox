@@ -86,7 +86,8 @@ class StandIn(Quiet):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
         path, status, value = self.path, 200, None
         if path.startswith("/odd"):
-            return self.reply(b'{"value": 7}', kind="application/json")
+            odd = b'{"value": "!!!"}' if path.endswith("/screenshot") else b'{"value": 7}'
+            return self.reply(odd, kind="application/json")
         if path == "/session":
             value = {"sessionId": "s", "capabilities": {"browserName": "stand-in"}}
         elif path.endswith("/url") and body["url"].endswith("/hang"):

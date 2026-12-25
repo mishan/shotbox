@@ -118,7 +118,7 @@ class Browser:
 
     def picture(self):
         with understood():
-            return base64.b64decode(ask(self.url + "/screenshot"))
+            return base64.b64decode(ask(self.url + "/screenshot"), validate=True)
 
     def quit(self):
         ask(self.url, "DELETE")
