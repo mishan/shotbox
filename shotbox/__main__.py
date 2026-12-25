@@ -347,7 +347,9 @@ def cmd_shoot(argv):
     p = argparse.ArgumentParser(
         prog="shotbox shoot",
         description="Start a command in a sealed session, wait until it's ready, "
-                    "take a screenshot, and stop it.")
+                    "take a screenshot, and stop it. For more than one picture, or clicks "
+                    "and waits between, play a script in one session: `shotbox run -- sh -c "
+                    "'PROGRAM & shotbox play SCRIPT'`.")
     p.add_argument("out", help="the PNG to write")
     p.add_argument("--window", metavar="RE",
                    help="take this window (its title, a regex matched in full, "

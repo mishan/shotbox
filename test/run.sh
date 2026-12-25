@@ -2009,13 +2009,14 @@ A11Y_NAME=Editor "$here/window.py" Document trap "$out.a" & a=$!
 "$sb" wait gone After --window Editor --timeout 5 2> "$out.open" & w=$!
 sleep 2; kill -USR1 $a
 wait $w; echo "open $?" >> "$out"
-kill -CONT $a; kill $a
+# Each gone before the next comes: one dying has its After yet.
+kill -CONT $a; kill $a; wait $a
 A11Y_NAME=Editor "$here/window.py" Document trap "$out.a" & a=$!
 "$sb" wait node After --window Editor >/dev/null || exit
 "$sb" wait gone After --window Editor --timeout 5 2> "$out.apart" & w=$!
 sleep 2; kill -USR1 $a; kill $b
 wait $w; echo "apart $?" >> "$out"
-kill -CONT $a; kill $a
+kill -CONT $a; kill $a; wait $a
 command -v xdotool >/dev/null || exit
 A11Y_NAME=Editor "$here/window.py" Document trap "$out.s" & a=$!
 "$sb" wait window '^Document two$' >/dev/null && t=$(xdotool search --name '^Document two$') \
@@ -2025,7 +2026,7 @@ A11Y_NAME=Editor "$here/window.py" Document trap "$out.s" & a=$!
 sleep 2; kill -USR1 $a
 "$sb" wait file "$out.s" --timeout 5 && xdotool windowunmap "$t"
 wait $w; echo "same $?" >> "$out"
-kill -CONT $a; kill $a
+kill -CONT $a; kill $a; wait $a
 "$here/window.py" Editor trap "$out.c" & c=$!
 "$sb" wait node After --window Editor >/dev/null && "$sb" wait window '^Editor two$' >/dev/null \
   && xdotool search --name '^Editor two$' windowunmap || exit
@@ -2033,7 +2034,7 @@ kill -CONT $a; kill $a
 sleep 2; kill -USR1 $c
 "$sb" wait file "$out.c" --timeout 5 && xdotool search --name '^Editor$' windowunmap
 wait $w; echo "own $?" >> "$out"
-kill -CONT $c; kill $c
+kill -CONT $c; kill $c; wait $c
 EOF
   : > "$tmp/paired"
   "$sb" run --a11y -- sh "$tmp/paired.sh" "$sb" "$here" "$tmp/paired" >/dev/null 2>&1 || true
@@ -2482,9 +2483,11 @@ print(\"{2}x{3}+{0}+{1}\".format(*next(n for n in json.load(sys.stdin) if n[\"na
   # wait node --state, --value and --count, and wait gone, on a window
   # loading for a second; each giving up says what it saw. The window's
   # pid and when its wait began are kept with what's said, so one that
-  # doesn't answer can be told from another.
+  # doesn't answer can be told from another. A gone isn't taken from a
+  # program that doesn't answer, so it's waited for to answer first.
   "$sb" run --a11y -- sh -c "'$here/window.py' ld loading & echo \"ld is pid \$!\"
-    '$sb' wait window ld >/dev/null && echo \"\$(date +%T.%3N) waiting for Loading to go\" &&
+    '$sb' wait window ld >/dev/null && '$sb' wait node '^Save\$' --window ld >/dev/null &&
+    echo \"\$(date +%T.%3N) waiting for Loading to go\" &&
     '$sb' wait gone Loading --window ld --timeout 5 && '$sb' wait node '^Save\$' --state enabled --timeout 5 && '$sb' wait node Remember --state checked --timeout 5 &&
     '$sb' wait node Progress --value 100 --timeout 5 && '$sb' wait node '^Row [0-9]\$' --count 5 --timeout 5 > '$tmp/ld-rows' &&
     { '$here/window.py' bye & p=\$!; '$sb' wait window bye >/dev/null; { sleep 1; kill \$p; } &
