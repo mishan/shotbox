@@ -16,6 +16,7 @@
  */
 
 import fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { readShots, sourcesOf } from './flows/shots.mjs';
@@ -95,7 +96,7 @@ const ours = async (index) =>
    for no page. Returns the bytes written. */
 const writePage = async (out, make) =>
 {
-    const index = path.join(out, 'index.html'), part = path.join(out, '.index.html.part');
+    const index = path.join(out, 'index.html'), part = path.join(out, `.index.html.${randomUUID()}.part`);
     if (!await ours(index))
         throw new TypeError(`flows: ${index} is not a page flows wrote, so it is left as it is`);
     await fs.rm(index, { force: true });
@@ -144,7 +145,9 @@ export async function flows (browser, flow, { shots, draft = false, out, version
         if (within(at, source) || within(source, at))
             throw new TypeError(`flows: out ${out} is, holds or is inside the source ${dir}`);
     }
-    if (typeof flow === 'string' && within(await real(path.resolve(flow)), path.join(at, PICTURES)))
+    /* By the system's own reading of it: a `..' after a link leads elsewhere
+       than the letters say. */
+    if (typeof flow === 'string' && within(await fs.realpath(flow).catch(() => path.resolve(flow)), path.join(at, PICTURES)))
         throw new TypeError(`flows: the flow file ${flow} is in ${PICTURES}, which each run replaces`);
 
     let result;

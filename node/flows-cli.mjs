@@ -10,6 +10,8 @@
  * flow, 2 where it couldn't be checked or written.
  */
 
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { checkFlow, flows } from './flows.mjs';
@@ -17,12 +19,27 @@ import { checkFlow, flows } from './flows.mjs';
 const USAGE = `usage: shotbox-flows FLOW.yaml --shots [LABEL=]DIR ... --out DIR [--draft] [--version TEXT] [--date TEXT]
        shotbox-flows FLOW.yaml --shots [LABEL=]DIR ... --check [--draft]`;
 
-/* The caller's Playwright: shotbox installs none. */
+/* The caller's Playwright: that of the project it's run in, which a plain
+   import from here misses when shotbox is a linked checkout. */
+const playwright = async () =>
+{
+    try
+    {
+        return createRequire(path.resolve('package.json'))('playwright');
+    }
+    catch (e)
+    {
+        if (e.code !== 'MODULE_NOT_FOUND')
+            throw e;
+        return import('playwright');
+    }
+};
+
 const launch = async () =>
 {
     try
     {
-        return await (await import('playwright')).chromium.launch();
+        return await (await playwright()).chromium.launch();
     }
     catch (e)
     {

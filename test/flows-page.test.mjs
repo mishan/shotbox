@@ -304,6 +304,17 @@ test('an out with a person\'s own page or pictures is safe: only ours are replac
     await fs.writeFile(file, stringify(flow));
     await assert.rejects(write(file, { shots: dir, out }), /flow file/);
     await fs.access(file);
+
+    /* Read through a link and `..', it's still the same file. */
+    const home = await folder();
+    await fs.mkdir(path.join(out, 'sub'));
+    await fs.symlink(path.join(out, 'sub'), path.join(home, 'link'));
+    await assert.rejects(write(`${home}/link/../flow-pictures/flow.yaml`, { shots: dir, out }), /flow file/);
+    await fs.access(file);
+
+    await fs.writeFile(path.join(out, '.index.html.part'), 'mine');
+    await write(flow, { shots: dir, out });
+    assert.equal(await fs.readFile(path.join(out, '.index.html.part'), 'utf8'), 'mine');
 });
 
 test('a run that cannot finish leaves no page, old or half written', { skip: why }, async (t) =>
@@ -454,7 +465,8 @@ test('dark is dark, and the reader\'s text size is kept', { skip: why }, async (
         assert.notEqual(light, seen[1][n], `${n}`);
 });
 
-const cli = (...args) => new Promise((done) => execFile(process.execPath, [path.join(root, 'node/flows-cli.mjs'), ...args],
+const cli = (...args) => cliIn(undefined, ...args);
+const cliIn = (cwd, ...args) => new Promise((done) => execFile(process.execPath, [path.join(root, 'node/flows-cli.mjs'), ...args], { cwd },
     (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr })));
 
 test('the command writes the page: 0 when clean, 1 on an error, 2 where it cannot', { skip: why }, async () =>
@@ -472,4 +484,14 @@ test('the command writes the page: 0 when clean, 1 on an error, 2 where it canno
         assert.equal(got.code, 2, more.join(' '));
         assert.match(got.stderr, said);
     }
+});
+
+test('the command takes the Playwright of the project it is run in', async () =>
+{
+    const project = await folder(), own = path.join(project, 'node_modules/playwright');
+    await fs.mkdir(own, { recursive: true });
+    await fs.writeFile(path.join(own, 'index.js'), 'exports.chromium = { launch: async () => { throw new Error("the project\'s own"); } };');
+    const got = await cliIn(project, FIXTURE, '--shots', project, '--out', path.join(project, 'out'));
+    assert.equal(got.code, 2, got.stderr);
+    assert.match(got.stderr, /the project's own/);
 });
