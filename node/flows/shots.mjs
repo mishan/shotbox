@@ -46,7 +46,10 @@ const wrong = async (dir, file) =>
         const real = await fs.realpath(path.join(dir, file));
         if (outside(path.relative(await fs.realpath(dir), real)))
             return 'its link leads outside the folder';
-        return (await fs.stat(real)).isFile() ? null : 'it is not a file';
+        if (!(await fs.stat(real)).isFile())
+            return 'it is not a file';
+        /* A page takes its copy's type from the name. */
+        return PICTURE.test(file) ? null : 'its name is not a picture\'s';
     }
     catch (e)
     {
@@ -65,12 +68,15 @@ const fromViews = async (dir) =>
         ({ views } = JSON.parse(await fs.readFile(list, 'utf8')));
         if (!Array.isArray(views) || !views.every((v) => v && typeof v === 'object'))
             throw new Error('views is not a list of views');
+        if (!views.every((v) => v.doubts == null || Array.isArray(v.doubts) && v.doubts.every((d) => typeof d === 'string')))
+            throw new Error('a view\'s doubts is not a list of texts');
     }
     catch (e)
     {
         throw new Error(`${list}: ${e.message}`);
     }
     return Promise.all(views.map(async (v) => ({ name: v.page, width: v.width, theme: v.theme, textSize: v.textSize,
+        height: Number(v.height) > 0 ? Math.round(v.height) : 900,
         path: typeof v.file === 'string' && v.file ? path.resolve(dir, v.file) : list, failed: v.failed, doubts: v.doubts,
         /* A view that failed has no file to name. */
         bad: v.failed && v.file == null ? null : await wrong(dir, v.file) })));

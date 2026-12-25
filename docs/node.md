@@ -375,14 +375,27 @@ pictures, so it can't drift from them unnoticed:
 
 ```
 shotbox-flows signup.yaml --shots shots --shots mockup=design/signup --check
+shotbox-flows signup.yaml --shots shots --out flows-out/signup
 ```
 
 It prints a count and then a finding a line, `file:line:column: code:
 message`, with the picture's path first where it's about a picture, and exits 0, 1 on any error, or 2 where it couldn't check. With
 `--draft`, screens still without their pictures are warnings. `checkFlow`
-(also `shotbox/flows`) is the same in Node, and needs no browser. It only
-checks: it doesn't make a page. It reads YAML with the `yaml` package, so a
+(also `shotbox/flows`) is the same in Node, and needs no browser. It reads YAML with the `yaml` package, so a
 checkout used as `"file:../shotbox"` needs `npm ci` of its own for it.
+
+With `--out`, or as `flows(browser, flow, { shots, out, version, date })`,
+it also writes a page: a diagram, and a card for every screen with its
+picture, its ways out and in, and links to its other views. `out` gets
+`index.html` and `flow-pictures/`, each replaced, and nothing else there is
+touched: an `index.html` flows didn't write is refused. One run at a time may
+write an `out`. The folder can be zipped or served as it is, and the page
+needs no script. A run that fails while reading or writing leaves no page; one
+refused before that, or that can't start Chromium, leaves the last one, so go
+by the exit status. Each screen's card, and its box where the diagram draws it
+alone, has `data-screen="<id>"`, the same in every run, for whatever files
+notes by screen. The command launches the Chromium of the Playwright in the
+folder it's run in, which measures the diagram's text.
 
 The format, every check and how pictures are found by name are in the
 design, [flows-design.md](flows-design.md), sections 4, 6 and 8. A

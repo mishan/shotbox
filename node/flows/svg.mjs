@@ -30,7 +30,7 @@ export const STYLE = `.flow { font-family: ${FONT}; fill: var(--fg, #17171c) }
 `;
 
 const ENTITY = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = (text) => text.replace(/[&<>"']/g, (c) => ENTITY[c]);
+export const esc = (text) => text.replace(/[&<>"']/g, (c) => ENTITY[c]);
 const num = (v) => Math.round(v * 100) / 100;
 
 /* Lines centered in `width' from (x, y). Each is held to the width it was
@@ -47,7 +47,8 @@ const box = (b) =>
         + ` width="${num(b.picture.w)}" height="${num(b.picture.h)}" preserveAspectRatio="xMidYMin slice"/>` : '';
     const ways = b.ways ? lines(b.ways, b.x + b.ways.x, b.y + b.ways.y, b.w - 2 * b.ways.x) : '';
     const note = b.note ? lines(b.note, b.x + b.note.x, b.y + b.note.y, b.w - 2 * b.note.x) : '';
-    return `<a href="#${b.id}" data-id="${b.id}" class="${names}"><rect x="${b.x}" y="${b.y}" width="${num(b.w)}" height="${num(b.h)}" rx="8"/>`
+    const screen = b.kind === 'screen' ? ` data-screen="${b.id}"` : '';
+    return `<a href="#${b.id}" data-id="${b.id}" class="${names}"${screen}><rect x="${b.x}" y="${b.y}" width="${num(b.w)}" height="${num(b.h)}" rx="8"/>`
         + `${title}${ways}${picture}${note}</a>`;
 };
 
