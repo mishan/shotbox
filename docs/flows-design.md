@@ -2,8 +2,8 @@
 
 Status: design. Tier: service (a library others use; no money, accounts or
 player data; screenshots are of made-up data). Tracked in
-mishan/shotbox#403. Slice 3 of section 14, the flow file and its checks, is
-built; the rest isn't.
+mishan/shotbox#403. Slices 3 and 4 of section 14, the flow file with its
+checks and the layout with its drawing, are built; the rest isn't.
 
 **Decided** (not open):
 - It is built in shotbox, as its own module with no dependency on sealed
@@ -132,6 +132,7 @@ groups:                             # required; every screen is in exactly one g
         widths: [..]                # optional: narrows expect.widths (a phone-only screen)
         noShot: text                # optional: no picture, and why; listed on the page
         end: text                   # optional: no way out on purpose, and why
+        unreached: text             # optional: nothing leads to it on purpose, and why
         go: [arrow, ...]            # its ways out, in the order people meet them
 questions: [text, ...]              # optional; open questions, [[id]] links
 
@@ -146,9 +147,9 @@ arrow:
 
 Text is plain, escaped on output: blank lines make paragraphs, `[[id]]`
 links to a screen or group and is checked. Links go in `about`, `say`,
-`noShot`, `end` and `questions`; a `title` or `short` takes none. No
-Markdown, no outside links. `title`, `say`, `end` and `noShot` may not be
-blank.
+`noShot`, `end`, `unreached` and `questions`; a `title` or `short` takes none. No
+Markdown, no outside links. `title`, `say`, `end`, `noShot` and `unreached`
+may not be blank.
 
 The format leaves room for the later capture slice: `start` and `go`
 entries will gain an optional `do:` and screens a `heading:`; until then
@@ -200,6 +201,7 @@ questions:
   captured: one picture standing for two states is the one drift no check can
   see.
 - A screen with no button has an `end:` reason rather than a made-up arrow.
+- Words that exist and never come up get an `unreached:` reason, likewise.
 
 ## 6. Checks
 
@@ -218,7 +220,7 @@ The sizes `expect` names are required; others found are shown as variants
 | `schema` | error | unknown key, missing required key, wrong type (an id `404` read as a number), id not `[a-z0-9-]+`, blank text, a link where none goes, a width, theme or text size listed twice, a screen's width that `expect` doesn't have, `expect` without the phone picture's width or theme, YAML the parser refuses or warns of, or nested too deeply. When there is one, nothing else is checked |
 | `duplicate-id` | error | an id used twice across screens and groups |
 | `unknown-target` | error | an arrow, a `start` entry, an `overview` entry, a `rename` target, a screen's `source` or an `[[id]]` names nothing |
-| `unreachable` | error | a screen not reached from `start`; an arrow to a group reaches all its screens |
+| `unreachable` | error | a screen not reached from `start` and without `unreached`, or one with `unreached` that an arrow or a `start` entry leads to; an arrow to a group reaches all its screens |
 | `dead-end` | error | a screen with no way out (its own or its group's) and no `end`, or one with both; an arrow that only leads back to the screen is no way out |
 | `no-shot` | error | a screen without any picture of its name, and no `noShot`; a warning with `--draft` |
 | `missing-variant` | error | a screen without one of `expect`'s width x theme x text size, as narrowed by its `widths`; a warning with `--draft` |
@@ -258,10 +260,20 @@ line of groups; one section per group, one card per screen in flow order;
 the questions.
 
 The overview draws every group as one box, except screens listed in
-`overview`, which break out and are drawn alone; arrows run between boxes,
-those between the same two boxes with the same label merge into one, and
-arrows inside one box aren't drawn. Boxes link to their group's section or
-screen's card.
+`overview`, which break out and are drawn alone. A group all of whose
+screens break out is drawn only if an arrow names it. Arrows run between
+boxes: those from one box to another, of one `by` and alike in `inferred`,
+are one line, which says each of their labels (past three, two and "+ N
+more"). Arrows inside one box aren't drawn. Boxes link to their group's
+section or screen's card.
+
+Not every one is a line. An arrow that goes back up, or into a box with
+more than six arrows in, is a **stub**: a tag at the foot of the box it
+leaves, "to <target>: <labels>", which links to the target. Lines then only
+go down, and can be followed. The canvas views have the same stubs. A box
+says under its title how many arrows reach it as stubs: "11 ways in", or
+"+3 ways in" where lines arrive too. A box where people come in has a
+heavier border.
 
 A card: the `phone` thumbnail from `thumbs/` (`loading="lazy"`; tap for
 the full picture), title, `about`, "Shown on phones only" when `widths`
@@ -339,16 +351,27 @@ document needs no script.
 The model that makes a large flow
 readable: **a cluster is one node to the layout**, sized to hold its
 screens in a grid (columns chosen to keep it near square); arrows attach to
-clusters, or to screens listed in `overview`; parallel arrows with the
-same label merge. Such a flow then lays out its groups and broken-out screens
+clusters, or to screens listed in `overview`, and merge as in 7.1. Such a flow then lays out its groups and broken-out screens
 rather than every screen and arrow. Only the grid inside a cluster is ours (rows and columns
 of equal cells: a few lines, not a layout engine).
 
 **`@dagrejs/dagre`** (MIT, the maintained fork) for the graph of clusters
-and broken-out screens: layered, top to bottom, cycles reversed for layout
-(the many arrows back to Ready), edge labels as sized dummy nodes so they
-don't sit on boxes, deterministic for the same input order. It was tried on this model
-on a flow of that size.
+and broken-out screens: layered, top to bottom, edge labels and long arrows
+as dummy nodes, so room is kept for both, deterministic for the same input
+order. It was tried on this model on a flow of that size.
+
+What it doesn't do, and `layout.mjs` does:
+- *Put the start at the top.* It can't be told where people come in, and
+  with many arrows back the start can end up in the middle or at the
+  bottom. Boxes are ordered by their fewest arrows from `start`, which also
+  says which arrows go back up. A box left with no line into it is held
+  under what leads to it by an edge that isn't drawn.
+- *Route lines.* Its points, joined, cut the corners of boxes. A line runs
+  straight through each row of boxes or labels at dagre's x for it, which
+  takes it through its own label and past the others, and slants only between
+  rows. The ends at one box are spread along its edge.
+- *Keep lines apart.* Nothing does: many arrows into one box run close
+  together and cross. Merging and stubs are what keep their number down.
 
 Considered:
 - **elkjs** (EPL-2.0 OR GPL-3.0-or-later, per its package.json): better
@@ -367,7 +390,10 @@ Considered:
 Chromium flows is given, with the page's font stack; lines wrap at a fixed
 width. Each label line also gets `textLength` with
 `lengthAdjust="spacingAndGlyphs"` as a guard, so a reader's wider font
-squeezes rather than overflows. Output is byte-identical for the same
+squeezes rather than overflows. A label has a background, so a line passing
+under it doesn't strike it out. A thumbnail is cut from the top to its
+viewport's shape, and a phone's picture on a wide card stays as wide as a
+phone's card. Output is byte-identical for the same
 inputs on the same machine and browser, the promise before-and-after makes.
 
 **Readability on a phone.** The overview's `viewBox` scales to the screen
@@ -544,7 +570,12 @@ no finding.
 - *Layout geometry* (fast-check, 100 runs, flows up to 60 screens, 8
   groups, 150 arrows, plus the fixtures; under a minute): no two boxes overlap;
   every cluster holds its screens; every arrow starts on its source's
-  border and ends on its target's; every label lies inside the SVG.
+  border, ends on its target's, shares neither end, goes through no box, runs
+  under no other arrow's label and comes to its own;
+  no label is over a box or another label; every line goes down, and no box
+  has more than six in; stubs stay inside their box, over nothing; everything
+  lies inside the SVG; lines and stubs together are the flow's arrows, each
+  once.
 - *Text fits*: pages rendered with the default font and a forced wide one
   (DejaVu Sans); every label's box lies inside its node. Seen failing by
   removing the `textLength` guard and forcing the wide font.
@@ -620,8 +651,8 @@ shotbox slices reference mishan/shotbox#403.
 | 1 | shotbox | shared pieces moved out of before-after with no change in behavior: `page-kit.mjs`, `variants.mjs` (taking over `node/flows/variants.mjs`, with its table test); `smaller()` scale and crop; `ShootPage.widths`/`themes` with a test | #404 merged | 500 |
 | 2 | shotbox | before-after `report.json` and slug anchors | 1 | 200 |
 | 3 | shotbox | (built) `node/flows/`: model, schema, sources and both folder kinds, every check, `checkFlow`, `shotbox-flows --check`, the `shotbox/flows` export; check table, removal invariant, boundary test, CLI exits | none | 1,300 |
-| 4 | shotbox | layout: cluster grids, dagre, the four layouts, measuring; SVG drawing; geometry property test | 3 | 800 |
-| 5 | shotbox | phone document, thumbnails, `flows()`, CLI writing; link, escape, determinism and 390 px tests | 4 | 1,100 |
+| 4 | shotbox | (built) layout: cluster grids, dagre, the four layouts, measuring; SVG drawing; geometry property test | 3 | 800 |
+| 5 | shotbox | phone document, thumbnails, `flows()`, CLI writing (`layout.mjs` loads dagre when imported, so `flows()` must `import()` it on use); link, escape, determinism and 390 px tests | 4 | 1,100 |
 | 6 | shotbox | desktop document (expanded diagram, card grid) and the canvas tab (pan and zoom layers, select and open, dialog); 1280 and canvas tests; docs/node.md, CHANGELOG; npm release | 5 | 1,200 |
 | 7 | shotbox | before-after marks and links in all three views | 2, 6 | 350 |
 
