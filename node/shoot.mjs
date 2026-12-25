@@ -434,8 +434,12 @@ export async function shoot (context, pages, {
         if (!isDeepStrictEqual(places(first), places(again)))
             return [['not the same twice in one run:', 'where it scrolls to, or was masked there']];
         for (const [n, { x, y, png, boxes }] of first.windows.entries())
-            if (!png.equals(again.windows[n].png))
-                return apart(first.of, `${TWICE} ${x},${y}:`, ...[png, again.windows[n].png].map((png) => side(png, boxes.flat())));
+        {
+            /* Other bytes may only be a rounding. */
+            const told = png.equals(again.windows[n].png) ? [] : await apart(first.of, `${TWICE} ${x},${y}:`, ...[png, again.windows[n].png].map((png) => side(png, boxes.flat())));
+            if (told.length)
+                return told;
+        }
         return [];
     };
 

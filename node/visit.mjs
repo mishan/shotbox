@@ -175,6 +175,7 @@ export const load = async (tab, p, view, height, quiet = null, left = () => {}) 
     {
         await within(p.open(page, view), OPEN_MS);
         await settle(page);
+        await enlarged(tab, view);
     }
     /* Where a page goes as it's opened is its own affair. */
     return p.open ? () => {} : arrived;

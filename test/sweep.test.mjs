@@ -301,6 +301,10 @@ test('sweep: at the browser\'s larger text, and with a menu open', { skip: why }
 
     assert.deepEqual(brief(faults), ['cut text 400 px, 200% text', 'cut menu 400 px']);
 
+    /* A picture of a long page puts the size back. */
+    const { faults: [small] } = await over({ a: '<p style="height:3000px">Fine</p>' }, { widths: [400], textSizes: [200] }, { a: { open: (page) => page.screenshot({ fullPage: true }) } });
+    assert.match(small?.detail ?? '', /its text didn't stay at 200%/);
+
     /* A part of a pixel, for either of its two sizes, is refused. */
     assert.deepEqual((await over({ a: '<p>Fine</p>' }, { widths: [400], textSizes: [110, 125, 150] })).faults, []);
 });
