@@ -355,19 +355,20 @@ export const script = () =>
         }
         size = { w, h };
     }).observe(stage);
-    /* A link to a card, from anywhere, shows it. */
-    addEventListener('hashchange', () =>
+    /* The tab an entry was left on; else a link to a card, and a phone, get
+       the document. */
+    const left = () => history.state ?? (wide.matches && !location.hash ? 'canvas' : 'doc');
+    /* Back, Forward, and a link to a card from anywhere. */
+    addEventListener('popstate', () =>
     {
-        const card = location.hash && document.getElementById(location.hash.slice(1));
+        /* A link's new entry has no tab yet: its card is to be shown. */
+        const card = !history.state && location.hash && document.getElementById(location.hash.slice(1));
+        box.close();
+        tab(left());
         if (card && doc.contains(card))
-        {
-            box.close();
-            tab('doc');
             card.scrollIntoView();
-        }
     });
-    /* A link to a card, and a phone, get the document. */
     tabs.hidden = false;
-    if (history.state ? history.state === 'canvas' : wide.matches && !location.hash)
+    if (left() === 'canvas')
         tab('canvas');
 };

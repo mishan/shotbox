@@ -600,6 +600,19 @@ test('a large flow opens readable where its first way in is, whatever is drawn b
     }
 });
 
+test('a way in that names a group whose screens all stand alone opens at them', { skip: why }, async () =>
+{
+    const screens = Array.from({ length: 30 }, (_, n) => ({ id: `s${n}`, title: `Screen ${n}`, noShot: 'x', ...n < 29 ? { go: [{ to: `s${n + 1}`, say: 'Next' }] } : {} }));
+    const flow = { ...one(screens), start: [{ to: 'g', say: 'x' }], overview: screens.map((s) => s.id) };
+    const { out, errors } = await write(flow, { shots: await folder() });
+    assert.deepEqual(errors, []);
+    const { page, errors: complaints } = await open(out, { width: 1280 });
+    const stage = await page.locator('.stage').boundingBox(), first = await node(page, 's0').boundingBox();
+    assert.ok(first && first.y >= stage.y && first.y < stage.y + 40, JSON.stringify(first));
+    assert.deepEqual(complaints, []);
+    await page.close();
+});
+
 test('a first click highlights and moves nothing; a second in the same place opens', { skip: why }, async () =>
 {
     const { out } = await write();
@@ -685,8 +698,21 @@ test('Back, a reload and a link to a card keep the document\'s place', { skip: w
     await page.evaluate(() => { location.hash = '#placed'; });
     await page.waitForFunction(() => !document.querySelector('#doc_').hidden);
     assert.ok(await page.locator('#placed').evaluate((e) => Math.abs(e.getBoundingClientRect().top) < innerHeight / 2));
+    /* Back and Forward bring each entry's tab, over whichever is shown. */
+    await page.goBack();
+    await page.waitForFunction(() => !location.hash && !document.querySelector('#canvas_').hidden, null, { timeout: 5000 });
+    await page.goForward();
+    await page.waitForFunction(() => location.hash && !document.querySelector('#doc_').hidden, null, { timeout: 5000 });
     assert.deepEqual(errors, []);
     await page.close();
+
+    /* An entry whose tab was never chosen is shown as it first was. */
+    const { page: phone } = await open(out);
+    await phone.locator('a[href="#holding"]').first().click();
+    await phone.getByRole('button', { name: 'Canvas' }).click();
+    await phone.goBack();
+    await phone.waitForFunction(() => !location.hash && !document.querySelector('#doc_').hidden, null, { timeout: 5000 });
+    await phone.close();
 });
 
 test('the canvas keeps its middle when resized, stops at its zoom limits, and print shows the document', { skip: why }, async () =>
