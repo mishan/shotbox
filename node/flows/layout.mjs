@@ -23,10 +23,11 @@ const LABEL_CHARS = 40, LABELS = 3;
 const BUSY = 6;
 /* Between a stub and its box's edges. */
 const PAD = 8;
+const SEGMENTER = new Intl.Segmenter();
+/* What a reader takes for one character, so that none is split. */
+const characters = (text) => Array.from(SEGMENTER.segment(text), (s) => s.segment);
 /* Around the whole, and how far past a row of boxes a line stays straight. */
 const MARGIN = 16, CLEAR = 10;
-/* An arrow ends at least so far from its box's corner. */
-const INSET = 12;
 /* A phone's picture on a wide card is no wider than a phone's card. */
 const PHONE_W = 220;
 
@@ -67,23 +68,23 @@ const wrapper = (measure) => async (text, size, max, weight = 400) =>
     {
         if (widths[n] <= max)
         {
-            parts.push([word, widths[n], true]);
+            parts.push([word, widths[n]]);
             continue;
         }
-        const chars = [...word], each = await measure(chars, font);
+        const chars = characters(word), each = await measure(chars, font);
         let piece = '', wide = 0;
         chars.forEach((c, i) =>
         {
             if (piece && wide + each[i] > max)
             {
-                parts.push([piece, wide, piece.length + i === chars.length]);
+                parts.push([piece, wide]);
                 piece = '';
                 wide = 0;
             }
             piece += c;
             wide += each[i];
         });
-        parts.push([piece, wide, false]);
+        parts.push([piece, wide]);
     }
     const lines = [];
     let line = '', used = 0;
@@ -123,7 +124,7 @@ const graph = (flow, spec) =>
     const plain = (text) => text.replace(/\[\[([^[\]]*)\]\]/g, (_, id) => titles.get(id));
     const labelOf = (a) =>
     {
-        const said = [...plain(a.short ?? a.say)];
+        const said = characters(plain(a.short ?? a.say));
         const cut = said.length > LABEL_CHARS ? `${said.slice(0, LABEL_CHARS - 3).join('').trimEnd()}...` : said.join('');
         return a.inferred ? `${cut} (inferred)` : cut;
     };
@@ -156,7 +157,7 @@ const graph = (flow, spec) =>
             ? [{ id: g.id, kind: 'group', title: g.title, tone: g.tone, screens: spec.open ? within.map(screen) : [] }] : [];
         return [...own, ...g.screens.filter((s) => broken.has(s.id)).map(screen)];
     });
-    return { boxes, plain, titles, arrows: [...arrows.values()].map(({ says, ...a }) =>
+    return { boxes, boxOf, plain, titles, arrows: [...arrows.values()].map(({ says, ...a }) =>
         ({ ...a, says: says.size > LABELS ? [...[...says].slice(0, LABELS - 1), `+ ${says.size - LABELS + 1} more`] : [...says] })) };
 };
 
@@ -174,11 +175,17 @@ const foot = async (box, stubs, spec, wrap) =>
 };
 
 /* A screen's card, with its parts measured from its own corner. */
-const card = async (s, spec, wrap, image, plain) =>
+const card = async (s, spec, wrap, image, plain, ways) =>
 {
     const title = await wrap(s.title, spec.title, spec.card - 2 * PAD, 700);
     const box = { id: s.id, kind: 'screen', tone: s.tone, unreached: s.unreached !== undefined, w: spec.card, h: title.h + 2 * PAD,
-        title: { ...title, x: PAD, y: PAD }, picture: null, note: null };
+        title: { ...title, x: PAD, y: PAD }, ways: null, picture: null, note: null };
+    if (ways)
+    {
+        const set = await wrap(ways, spec.label, spec.card - 2 * PAD);
+        box.ways = { ...set, x: PAD, y: box.h - PAD };
+        box.h += set.h;
+    }
     if (!spec.shots)
         return box;
     const shot = image(s.id, spec.shots);
@@ -199,7 +206,7 @@ const card = async (s, spec, wrap, image, plain) =>
 
 /* A group: its title, and under it its screens in a grid of equal cells, with
    as many columns as bring it nearest to a square. */
-const cluster = async (g, spec, wrap, image, plain, stubbed) =>
+const cluster = async (g, spec, wrap, image, plain, ways, stubbed) =>
 {
     const cards = await Promise.all(g.screens.map((s) => card(s, spec, wrap, image, plain)));
     const n = cards.length, tall = Math.max(0, ...cards.map((c) => c.h));
@@ -208,9 +215,10 @@ const cluster = async (g, spec, wrap, image, plain, stubbed) =>
     const off = (cols) => Math.abs(Math.log(across(cols) / down(cols)));
     const cols = cards.map((_, i) => i + 1).reduce((best, c) => off(c) < off(best) ? c : best, 1);
 
-    const title = await wrap(g.title, spec.head, n ? across(cols) : spec.wrap, 700);
-    const inner = Math.max(title.w, n ? across(cols) : 0, stubbed ? spec.wrap : 0);
-    const w = inner + 2 * spec.pad, top = spec.pad + title.h + (n ? spec.gap : 0);
+    const room = n ? across(cols) : spec.wrap;
+    const title = await wrap(g.title, spec.head, room, 700), count = ways ? await wrap(ways, spec.label, room) : null;
+    const inner = Math.max(title.w, count?.w ?? 0, n ? across(cols) : 0, stubbed ? spec.wrap : 0);
+    const w = inner + 2 * spec.pad, head = spec.pad + title.h + (count?.h ?? 0), top = head + (n ? spec.gap : 0);
     cards.forEach((c, i) =>
     {
         c.in = g.id;
@@ -218,13 +226,11 @@ const cluster = async (g, spec, wrap, image, plain, stubbed) =>
         c.y = top + Math.floor(i / cols) * (tall + spec.gap);
     });
     return { id: g.id, kind: 'group', tone: g.tone, w, h: top + (n ? down(cols) : 0) + spec.pad,
-        title: { ...title, x: spec.pad, y: spec.pad }, cards };
+        title: { ...title, x: spec.pad, y: spec.pad }, ways: count && { ...count, x: spec.pad, y: spec.pad + title.h }, cards };
 };
 
-const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
-
-/* The rows the boxes stand in: what's between two has none, so a line may
-   slant there and nowhere else. */
+/* The rows that boxes and labels stand in: what's between two has neither, so
+   a line may slant there and nowhere else. */
 const bandsOf = (boxes) => boxes.map((b) => [b.y, b.y + b.h]).sort((a, b) => a[0] - b[0]).reduce((all, [top, bottom]) =>
 {
     const last = all.at(-1);
@@ -247,30 +253,41 @@ const xAt = (points, y) =>
     return points.reduce((best, p) => Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best).x;
 };
 
-/* From a box down to another, by way of the label: straight down through every
-   row of boxes, where dagre has kept room for it, and slanted only between
-   rows. Joining dagre's own points would cut corners off boxes. */
-const route = (from, to, points, label, bands) =>
+/* Where a line goes from one box down to another: straight down through every
+   row between them, at dagre's x for it, which is where it has kept room, and
+   at its own label's row through the label. Joining dagre's own points would
+   cut corners off boxes and pass under labels. */
+const passage = (from, to, points, bands) =>
 {
     const bandOf = (box) => bands.findIndex((b) => box.y >= b.top && box.y < b.bottom);
-    const end = (box, p, y) => [clamp(p.x, box.x + INSET, box.x + box.w - INSET), y];
-    const first = end(from, points[0], from.y + from.h), last = end(to, points.at(-1), to.y);
-    const x = label.x + label.w / 2, y = label.y + label.h / 2;
     const a = bandOf(from), b = bandOf(to);
+    return { a: bands[a], b: bands[b], between: bands.slice(a + 1, b).map((band) => [xAt(points, (band.top + band.bottom) / 2), band]) };
+};
 
-    const way = [first, [first[0], bands[a].bottom + CLEAR]];
-    for (let n = a + 1; n <= b; n++)
+/* The ends at one edge of a box, spread along it in the order their lines go
+   on in, so that no two share a point. */
+const spread = (box, ends) => ends.sort((a, b) => a.toward - b.toward)
+    .forEach((end, n) => { end.x = box.x + box.w * (n + 1) / (ends.length + 1); });
+
+const route = (arrows, byId, bands) =>
+{
+    const ways = arrows.map(({ from, to, points }) =>
     {
-        const above = bands[n - 1].bottom, below = bands[n].top;
-        if (y > above && y < below)
-            way.push([x, clamp(y, above + CLEAR, below - CLEAR)]);
-        if (n === b)
-            break;
-        const down = xAt(points, (bands[n].top + bands[n].bottom) / 2);
-        way.push([down, below - CLEAR], [down, bands[n].bottom + CLEAR]);
+        const way = passage(byId.get(from), byId.get(to), points, bands);
+        return { ...way, from, to, first: { toward: way.between[0][0] }, last: { toward: way.between.at(-1)[0] } };
+    });
+    for (const [id, box] of byId)
+    {
+        spread(box, ways.filter((w) => w.from === id).map((w) => w.first));
+        spread(box, ways.filter((w) => w.to === id).map((w) => w.last));
     }
-    way.push([last[0], bands[b].top - CLEAR], last);
-    return way;
+    return ways.map(({ a, b, between, from, to, first, last }) =>
+    {
+        const start = byId.get(from), end = byId.get(to);
+        return [[first.x, start.y + start.h], [first.x, a.bottom + CLEAR],
+            ...between.flatMap(([x, band]) => [[x, band.top - CLEAR], [x, band.bottom + CLEAR]]),
+            [last.x, b.top - CLEAR], [last.x, end.y]];
+    });
 };
 
 /* How far down each box comes: by the fewest arrows from where people come in,
@@ -292,9 +309,10 @@ const round = (v) => Math.round(v * 100) / 100;
 
 const place = async (flow, kind, wrap, image) =>
 {
-    const spec = KINDS[kind], { boxes: wanted, arrows: all, plain, titles } = graph(flow, spec);
-    const boxOf = new Map(flow.groups.flatMap((g) => g.screens.map((s) => [s.id, flow.overview?.includes(s.id) ? s.id : g.id])));
-    const starts = flow.start.map((a) => boxOf.get(a.to) ?? a.to);
+    const spec = KINDS[kind], { boxes: wanted, boxOf, arrows: all, plain, titles } = graph(flow, spec);
+    /* A start that names a group starts at each box its screens are in. */
+    const starts = [...new Set(flow.start.flatMap(({ to }) => boxOf.has(to) ? [boxOf.get(to)]
+        : flow.groups.find((g) => g.id === to).screens.map((s) => boxOf.get(s.id))))];
     const height = heights(starts, wanted, all);
     const into = new Map();
     for (const a of all)
@@ -306,8 +324,13 @@ const place = async (flow, kind, wrap, image) =>
     {
         const stubs = all.filter((a) => a.from === b.id && stubbed(a))
             .map((a) => ({ ...a, text: `to ${titles.get(a.to)}: ${a.says.join('; ')}` }));
+        /* Those that come by no line, which would otherwise go unseen here. */
+        const unseen = all.filter((a) => a.to === b.id && stubbed(a)).length;
+        const more = arrows.some((a) => a.to === b.id) ? '+' : '';
+        const ways = unseen ? `${more}${unseen} ${unseen === 1 ? 'way' : 'ways'} in` : null;
         const box = b.kind === 'group'
-            ? await cluster(b, spec, wrap, image, plain, stubs.length) : await card(b, spec, wrap, image, plain);
+            ? await cluster(b, spec, wrap, image, plain, ways, stubs.length) : await card(b, spec, wrap, image, plain, ways);
+        box.start = starts.includes(b.id);
         return foot(box, stubs, spec, wrap);
     }));
     const labels = await Promise.all(arrows.map(async ({ says }) =>
@@ -342,14 +365,15 @@ const place = async (flow, kind, wrap, image) =>
         b.x = at.x - b.w / 2;
         b.y = at.y - b.h / 2;
     }
-    const byId = new Map(boxes.map((b) => [b.id, b])), bands = bandsOf(boxes), taken = [...boxes];
-    const drawn = arrows.map((a, n) =>
+    const edges = arrows.map((a, n) => g.edge(`:${a.from}`, `:${a.to}`, `${n}`));
+    const placed = edges.map(({ x, y }, n) =>
     {
-        const edge = g.edge(`:${a.from}`, `:${a.to}`, `${n}`), w = labels[n].w + 8, h = labels[n].h + 4;
-        const label = { ...labels[n], x: edge.x - w / 2, y: edge.y - h / 2, w, h };
-        taken.push(label);
-        return { ...a, points: route(byId.get(a.from), byId.get(a.to), edge.points, label, bands), label };
+        const w = labels[n].w + 8, h = labels[n].h + 4;
+        return { ...labels[n], x: x - w / 2, y: y - h / 2, w, h };
     });
+    const byId = new Map(boxes.map((b) => [b.id, b])), taken = [...boxes, ...placed];
+    const paths = route(arrows.map((a, n) => ({ ...a, points: edges[n].points })), byId, bandsOf(taken));
+    const drawn = arrows.map((a, n) => ({ ...a, points: paths[n], label: placed[n] }));
 
     /* Moved so that everything has a positive place. */
     const xs = [...taken.flatMap((b) => [b.x, b.x + b.w]), ...drawn.flatMap((a) => a.points.map((p) => p[0]))];

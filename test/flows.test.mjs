@@ -151,8 +151,7 @@ const ROWS = [
             .replace('- {to: a, say: Back}', '- {to: a, say: Back}\n          - {to: e, say: E}\n          - {to: f, say: F}')) }],
     ['a blank unreached', edit('title: C', 'title: C\n        unreached: ""'), 'schema', '""', /blank/],
     ['a link to nothing in unreached', edit('title: C', 'title: C\n        unreached: "[[zz]]"'), 'unknown-target', '"[[zz]]"', /names zz/,
-        { text: (t) => edit('- {to: second, say: One of these}', '- {to: d, say: One}', t).replace('- {to: a, say: Back}', '- {to: a, say: Back}\n          - {to: e, say: E}\n          - {to: f, say: F}')
-            .replace('{to: a, say: Home}', '{to: a, say: Home}') }],
+        { text: (t) => edit('- {to: second, say: One of these}', '- {to: d, say: One}', t).replace('- {to: a, say: Back}', '- {to: a, say: Back}\n          - {to: e, say: E}\n          - {to: f, say: F}') }],
     ['an arrow to nothing', edit('{to: b,', '{to: zz,'), 'unknown-target', 'zz', /names zz/, { also: ['unreachable'] }],
     ['a group\'s arrow to nothing', edit('{to: a, say: Home}', '{to: zz, say: Home}'), 'unknown-target', 'zz', /from second names zz/],
     ['a start at nothing', edit('say: Open it}', 'say: Open it}\n  - {to: zz, say: x}'), 'unknown-target', 'zz', /start names zz/],

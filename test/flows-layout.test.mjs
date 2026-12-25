@@ -43,7 +43,8 @@ const flows = fc.record({
     arrows: fc.array(fc.record({ from: fc.nat(), to: fc.nat(), say: words, group: fc.boolean(),
         by: fc.constantFrom('user', 'system', 'other'), inferred: fc.boolean(), diagram: fc.boolean() }, { noNullPrototype: true }), { maxLength: 150, size: 'max' }),
     alone: fc.array(fc.nat(), { maxLength: 9, size: 'max' }),
-}).map(({ sizes, texts, arrows, alone }) =>
+    starts: fc.array(fc.nat(), { minLength: 1, maxLength: 3 }),
+}).map(({ sizes, texts, arrows, alone, starts }) =>
 {
     let n = 0;
     const groups = sizes.map((size, g) => ({ id: `g${g}`, title: texts[g % 8],
@@ -58,7 +59,7 @@ const flows = fc.record({
         else
             screens[from % screens.length].go.push(arrow);
     }
-    return { title: 'Random', start: [{ to: 's0', say: 'x' }], overview: alone.map((i) => screens[i % screens.length].id), groups };
+    return { title: 'Random', start: starts.map((i) => ({ to: ids[i % ids.length], say: 'x' })), overview: alone.map((i) => screens[i % screens.length].id), groups };
 });
 
 const sound = async (flow, options) =>
@@ -131,16 +132,55 @@ test('an arrow back up, or into a box with more than six in, is a stub at its so
     const screen = (id, ...to) => ({ id, title: id.toUpperCase(), go: to.map((t) => ({ to: t, say: `On to ${t}` })) });
     const many = [1, 2, 3, 4, 5, 6, 7].map((n) => `m${n}`);
     const flow = { title: 'T', start: [{ to: 'a', say: 'x' }], overview: ['a', 'b', 'hub', ...many], groups: [{ id: 'g', title: 'G',
-        screens: [screen('a', 'b', ...many), screen('b', 'a'), ...many.map((m) => screen(m, 'hub')), screen('hub')] }] };
+        screens: [screen('a', 'b', ...many), screen('b', 'a'), ...many.map((m) => screen(m, 'hub', ...m === 'm2' ? ['m1'] : [])), screen('hub')] }] };
     const { overview } = await sound(flow, { measure });
     const pairs = (list) => list.map((a) => `${a.from} ${a.to}`).sort();
-    assert.deepEqual(pairs(overview.stubs), ['b a', ...many.map((m) => `${m} hub`)]);
+    assert.deepEqual(pairs(overview.stubs), ['b a', 'm1 hub', 'm2 hub', 'm2 m1', ...many.slice(2).map((m) => `${m} hub`)]);
     assert.deepEqual(pairs(overview.arrows), ['a b', ...many.map((m) => `a ${m}`)]);
     assert.equal(overview.stubs.find((s) => s.from === 'b').text.lines.map((l) => l.text).join(' '), 'to A: On to a');
+    const ways = (id) => overview.boxes.find((b) => b.id === id).ways?.lines.map((l) => l.text).join(' ') ?? null;
+    assert.deepEqual(['hub', 'a', 'm1', 'b'].map(ways), ['7 ways in', '1 way in', '+1 way in', null]);
+    assert.match(svg(overview), />7 ways in<\/text>/);
+    /* A tag's text has as much above it as below. */
+    const [tag] = overview.stubs, { size, lines } = tag.text;
+    const baselines = [...svg(overview).split('class="stub ')[1].split('</a>')[0].matchAll(/<text x="[\d.]+" y="([\d.]+)"/g)].map((m) => Number(m[1]));
+    const above = baselines[0] - size - tag.y, below = tag.y + tag.h - (baselines.at(-1) + 0.3 * size);
+    assert.ok(baselines.length === lines.length && Math.abs(above - below) < 0.1, `${above} above, ${below} below`);
     /* With no line into it, the hub is still under what leads to it. */
     const y = (id) => overview.boxes.find((b) => b.id === id).y;
     assert.ok(y('hub') > y('m1') && y('m1') > y('a'));
     assert.match(svg(overview), /<a href="#a" data-to="a" class="stub user">/);
+});
+
+test('a start that names a group whose screens all stand alone puts those screens at the top', async () =>
+{
+    const screen = (id, ...to) => ({ id, title: id, go: to.map((t) => ({ to: t, say: t })) });
+    const flow = { title: 'T', start: [{ to: 'in', say: 'x' }], overview: ['o1', 'o2', 'a', 'b'], groups: [
+        { id: 'other', title: 'O', screens: [screen('o1', 'o2'), screen('o2', 'a')] },
+        { id: 'in', title: 'I', screens: [screen('a', 'o1'), screen('b', 'o1')] }] };
+    const { overview } = await sound(flow, { measure });
+    const y = (id) => overview.boxes.find((box) => box.id === id).y;
+    assert.ok(y('a') < y('o1') && y('b') < y('o1') && y('o1') < y('o2'), JSON.stringify([y('a'), y('b'), y('o1'), y('o2')]));
+    assert.deepEqual(overview.boxes.filter((box) => box.start).map((box) => box.id), ['a', 'b']);
+    assert.match(svg(overview), /<a href="#a" data-id="a" class="screen start">/);
+});
+
+test('the drawing\'s own ids are none a screen could have', async () =>
+{
+    const drawn = Object.values(await layouts(await fixture(), { measure })).map(svg).join('');
+    const own = [...drawn.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]);
+    assert.ok(own.length && own.every((id) => !/^[a-z0-9-]+$/.test(id)), own.join());
+});
+
+test('neither a broken word nor a cut label splits a character made of several', async () =>
+{
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const flow = { title: 'T', start: [{ to: 'a', say: 'x' }], groups: [
+        { id: 'g', title: 'G', screens: [{ id: 'a', title: family.repeat(30), go: [{ to: 'h', say: family.repeat(50) }] }] },
+        { id: 'h', title: 'H', screens: [{ id: 'b', title: 'B', end: 'x' }] }] };
+    const { expanded } = await layouts(flow, { measure });
+    const texts = [...expanded.boxes.find((box) => box.id === 'a').title.lines, ...expanded.arrows[0].label.lines].map((l) => l.text);
+    assert.ok(texts.length > 2 && texts.every((t) => t.replace(/\.\.\.$/, '').replaceAll(family, '') === ''), JSON.stringify(texts));
 });
 
 test('one line from a box to another says each of theirs, a long one cut and a short one instead', async () =>

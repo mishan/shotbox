@@ -17,6 +17,7 @@ export const STYLE = `.flow { font-family: ${FONT}; fill: var(--fg, #17171c) }
 .flow .good > rect { fill: var(--ok, #e2f3e6) }
 .flow .problem > rect { fill: var(--problem, #fdf0d8) }
 .flow .unreached > rect { stroke-dasharray: 2 4 }
+.flow .start > rect { stroke: var(--fg, #17171c); stroke-width: 3 }
 .flow path { fill: none; stroke: var(--mut, #5b5b66); stroke-width: 1.5 }
 .flow marker path { fill: var(--mut, #5b5b66); stroke: none }
 .flow path.other { stroke-dasharray: 8 6 }
@@ -40,21 +41,23 @@ const lines = ({ lines: all, size, weight }, x, y, width) => all.map((l, n) =>
 
 const box = (b) =>
 {
-    const names = [b.kind, b.tone, b.unreached && 'unreached'].filter(Boolean).join(' ');
+    const names = [b.kind, b.tone, b.unreached && 'unreached', b.start && 'start'].filter(Boolean).join(' ');
     const title = lines(b.title, b.x + b.title.x, b.y + b.title.y, b.w - 2 * b.title.x);
     const picture = b.picture ? `<image href="${esc(b.picture.href)}" x="${num(b.x + b.picture.x)}" y="${num(b.y + b.picture.y)}"`
         + ` width="${num(b.picture.w)}" height="${num(b.picture.h)}" preserveAspectRatio="xMidYMin slice"/>` : '';
+    const ways = b.ways ? lines(b.ways, b.x + b.ways.x, b.y + b.ways.y, b.w - 2 * b.ways.x) : '';
     const note = b.note ? lines(b.note, b.x + b.note.x, b.y + b.note.y, b.w - 2 * b.note.x) : '';
     return `<a href="#${b.id}" data-id="${b.id}" class="${names}"><rect x="${b.x}" y="${b.y}" width="${num(b.w)}" height="${num(b.h)}" rx="8"/>`
-        + `${title}${picture}${note}</a>`;
+        + `${title}${ways}${picture}${note}</a>`;
 };
 
 const stub = (s) => `<a href="#${s.to}" data-to="${s.to}" class="stub ${s.by}${s.inferred ? ' inferred' : ''}">`
-    + `<rect x="${s.x}" y="${s.y}" width="${num(s.w)}" height="${num(s.h)}" rx="4"/>${lines(s.text, s.x, s.y, s.w)}</a>`;
+    + `<rect x="${s.x}" y="${s.y}" width="${num(s.w)}" height="${num(s.h)}" rx="4"/>${lines(s.text, s.x, s.y + (s.h - s.text.h) / 2, s.w)}</a>`;
 
 export const svg = ({ kind, width, height, boxes, arrows, stubs }) =>
 {
-    const head = `head-${kind}`;
+    /* No screen's id has an underscore, so the page's cards can't clash. */
+    const head = `head_${kind}`;
     const paths = arrows.map((a) => `<path class="${a.by}${a.inferred ? ' inferred' : ''}" d="M${a.points.map((p) => p.join(' ')).join('L')}"`
         + ` marker-end="url(#${head})"/>`);
     /* A line shows no further than the edge of a label. */

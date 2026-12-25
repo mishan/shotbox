@@ -52,7 +52,7 @@ export const problems = ({ width, height, boxes, arrows, stubs }) =>
         for (const b of boxes.slice(n + 1))
             if (a.in !== b.id && b.in !== a.id && over(a, b))
                 found.push(`${a.id} overlaps ${b.id}`);
-        for (const part of [a.title, a.note])
+        for (const part of [a.title, a.ways, a.note])
             for (const [i, line] of (part?.lines ?? []).entries())
                 if (!inside({ x: a.x + part.x, y: a.y + part.y + i * part.size * 1.3, w: line.width, h: part.size * 1.3 }, a))
                     found.push(`${a.id}: "${line.text}" spills`);
@@ -67,7 +67,7 @@ export const problems = ({ width, height, boxes, arrows, stubs }) =>
         for (const other of stubs.slice(n + 1))
             if (over(s, other))
                 found.push(`${stub} is over another`);
-        const parts = [own.title, own.note, own.picture].filter(Boolean)
+        const parts = [own.title, own.ways, own.note, own.picture].filter(Boolean)
             .map((p) => ({ x: own.x + p.x, y: own.y + p.y, w: p.w, h: p.h }));
         if ([...parts, ...boxes.filter((b) => b.in === s.from)].some((p) => over(s, p)))
             found.push(`${stub} covers what's in its box`);
@@ -78,6 +78,9 @@ export const problems = ({ width, height, boxes, arrows, stubs }) =>
     for (const id of byId.keys())
         if (arrows.filter((a) => a.to === id).length > BUSY)
             found.push(`too many lines into ${id}`);
+    const ends = arrows.flatMap((a) => [a.points[0], a.points.at(-1)]).map(([x, y]) => `${Math.round(x)},${Math.round(y)}`);
+    for (const end of new Set(ends.filter((e, n) => ends.indexOf(e) !== n)))
+        found.push(`two arrows end at ${end}`);
     for (const [n, a] of arrows.entries())
     {
         if (a.points.at(-1)[1] <= a.points[0][1])
@@ -93,6 +96,9 @@ export const problems = ({ width, height, boxes, arrows, stubs }) =>
             for (const b of boxes)
                 if (through(a.points[i - 1], a.points[i], b))
                     found.push(`${name(a)} goes through ${b.id}`);
+        for (const b of arrows)
+            if (b !== a && a.points.some((p, i) => i && through(a.points[i - 1], p, b.label)))
+                found.push(`${name(a)} runs under the label of ${name(b)}`);
         /* A label is read as its line's only if the line comes to it. */
         const near = { x: a.label.x - NEAR, y: a.label.y - NEAR, w: a.label.w + 2 * NEAR, h: a.label.h + 2 * NEAR };
         if (!a.points.some((p, i) => i && through(a.points[i - 1], p, near)))

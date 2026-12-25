@@ -270,7 +270,10 @@ section or screen's card.
 Not every one is a line. An arrow that goes back up, or into a box with
 more than six arrows in, is a **stub**: a tag at the foot of the box it
 leaves, "to <target>: <labels>", which links to the target. Lines then only
-go down, and can be followed. The canvas views have the same stubs.
+go down, and can be followed. The canvas views have the same stubs. A box
+says under its title how many arrows reach it as stubs: "11 ways in", or
+"+3 ways in" where lines arrive too. A box where people come in has a
+heavier border.
 
 A card: the `phone` thumbnail from `thumbs/` (`loading="lazy"`; tap for
 the full picture), title, `about`, "Shown on phones only" when `widths`
@@ -364,8 +367,9 @@ What it doesn't do, and `layout.mjs` does:
   says which arrows go back up. A box left with no line into it is held
   under what leads to it by an edge that isn't drawn.
 - *Route lines.* Its points, joined, cut the corners of boxes. A line runs
-  straight through each row of boxes at dagre's x for it, goes through its
-  label, and slants only between rows.
+  straight through each row of boxes or labels at dagre's x for it, which
+  takes it through its own label and past the others, and slants only between
+  rows. The ends at one box are spread along its edge.
 - *Keep lines apart.* Nothing does: many arrows into one box run close
   together and cross. Merging and stubs are what keep their number down.
 
@@ -566,7 +570,8 @@ no finding.
 - *Layout geometry* (fast-check, 100 runs, flows up to 60 screens, 8
   groups, 150 arrows, plus the fixtures; under a minute): no two boxes overlap;
   every cluster holds its screens; every arrow starts on its source's
-  border, ends on its target's, goes through no box and comes to its label;
+  border, ends on its target's, shares neither end, goes through no box, runs
+  under no other arrow's label and comes to its own;
   no label is over a box or another label; every line goes down, and no box
   has more than six in; stubs stay inside their box, over nothing; everything
   lies inside the SVG; lines and stubs together are the flow's arrows, each
@@ -647,7 +652,7 @@ shotbox slices reference mishan/shotbox#403.
 | 2 | shotbox | before-after `report.json` and slug anchors | 1 | 200 |
 | 3 | shotbox | (built) `node/flows/`: model, schema, sources and both folder kinds, every check, `checkFlow`, `shotbox-flows --check`, the `shotbox/flows` export; check table, removal invariant, boundary test, CLI exits | none | 1,300 |
 | 4 | shotbox | (built) layout: cluster grids, dagre, the four layouts, measuring; SVG drawing; geometry property test | 3 | 800 |
-| 5 | shotbox | phone document, thumbnails, `flows()`, CLI writing; link, escape, determinism and 390 px tests | 4 | 1,100 |
+| 5 | shotbox | phone document, thumbnails, `flows()`, CLI writing (`layout.mjs` loads dagre when imported, so `flows()` must `import()` it on use); link, escape, determinism and 390 px tests | 4 | 1,100 |
 | 6 | shotbox | desktop document (expanded diagram, card grid) and the canvas tab (pan and zoom layers, select and open, dialog); 1280 and canvas tests; docs/node.md, CHANGELOG; npm release | 5 | 1,200 |
 | 7 | shotbox | before-after marks and links in all three views | 2, 6 | 350 |
 
