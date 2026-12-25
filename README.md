@@ -187,6 +187,7 @@ shotbox stop ed
 | [`vision`](https://github.com/mishan/shotbox/blob/main/docs/commands.md#vision) | a picture as colorblind eyes see it |
 | [`listen`](https://github.com/mishan/shotbox/blob/main/docs/commands.md#listen) | a recording's level, clipping and dropouts |
 | [`mutate`](https://github.com/mishan/shotbox/blob/main/docs/mutate.md) | runs a browser test against small changes to its page: is it brittle, or blind? |
+| [`target`](https://github.com/mishan/shotbox/blob/main/docs/targets.md) | lends a test a clean Android phone, with its real Chrome, for WebDriver to drive |
 | [`mcp`](https://github.com/mishan/shotbox/blob/main/docs/mcp.md) | sessions for an agent, over MCP |
 | [`doctor`](https://github.com/mishan/shotbox/blob/main/docs/commands.md#needs) | what's here of what each command needs |
 

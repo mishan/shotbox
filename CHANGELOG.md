@@ -21,6 +21,11 @@
 
 ### Added
 
+- `shotbox target up NAME --port N` lends a test a clean Android phone, in
+  the emulator, whose Chrome WebDriver drives and which reaches the host's
+  port N and nothing else; `target act` does what WebDriver can't: back,
+  the keyboard, rotation, permission questions. [docs/targets.md](docs/targets.md).
+
 - `shotbox-flows FLOW.yaml --shots DIR --check` and `checkFlow()` in the
   Node package check a flow file, a feature's screens and the ways between
   them, against their pictures: a screen nothing leads to or without its

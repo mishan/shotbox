@@ -288,6 +288,12 @@ set +e; python3 "$here/usage_test.py" > "$tmp/usage.log" 2>&1; st=$?; set -e
 cat "$tmp/usage.log"
 fails=$((fails + $(grep -c '^FAIL' "$tmp/usage.log" || true)))
 [ $st = 0 ] || grep -q "^FAIL" "$tmp/usage.log" || fail "usage_test.py: status $st"
+for t in targets_test android_target_test; do
+  set +e; python3 "$here/$t.py" > "$tmp/$t.log" 2>&1; st=$?; set -e
+  cat "$tmp/$t.log"
+  fails=$((fails + $(grep -c '^FAIL' "$tmp/$t.log" || true)))
+  [ $st = 0 ] || grep -q "^FAIL" "$tmp/$t.log" || fail "$t.py: status $st"
+done
 scratch=$("$sb" run -- sh -c 'echo $SHOTBOX_SCRATCH')
 [ ! -e "$scratch" ] && ok "the scratch dir is removed" || fail "left $scratch behind"
 set +e; "$sb" run -- sh -c 'exit 7'; st=$?; set -e
