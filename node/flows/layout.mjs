@@ -371,6 +371,7 @@ const place = async (flow, kind, wrap, image) =>
         const w = labels[n].w + 8, h = labels[n].h + 4;
         return { ...labels[n], x: x - w / 2, y: y - h / 2, w, h };
     });
+    const order = flow.groups.flatMap((g) => [g.id, ...g.screens.map((s) => s.id)]);
     const byId = new Map(boxes.map((b) => [b.id, b])), taken = [...boxes, ...placed];
     const paths = route(arrows.map((a, n) => ({ ...a, points: edges[n].points })), byId, bandsOf(taken));
     const drawn = arrows.map((a, n) => ({ ...a, points: paths[n], label: placed[n] }));
@@ -380,15 +381,22 @@ const place = async (flow, kind, wrap, image) =>
     const ys = [...taken.flatMap((b) => [b.y, b.y + b.h]), ...drawn.flatMap((a) => a.points.map((p) => p[1]))];
     const left = Math.min(...xs) - MARGIN, top = Math.min(...ys) - MARGIN;
     const moved = (b) => ({ ...b, x: round(b.x - left), y: round(b.y - top) });
+    /* In the flow's order, which is the order Tab goes in. */
+    const inOrder = boxes.flatMap(({ cards = [], stubs, ...b }) =>
+    {
+        const at = moved(b);
+        return [at, ...cards.map((c) => ({ ...c, x: round(at.x + c.x), y: round(at.y + c.y) }))];
+    }).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    /* Which way in each is named by, where one does: the canvas opens there. A
+       group with no box of its own is its screens. */
+    const drawnIds = new Set(inOrder.map((b) => b.id));
+    const named = flow.start.map(({ to }) => drawnIds.has(to) ? [to] : flow.groups.find((g) => g.id === to)?.screens.map((s) => s.id) ?? []);
+
     return {
         kind,
         width: Math.ceil(Math.max(...xs) - left + MARGIN),
         height: Math.ceil(Math.max(...ys) - top + MARGIN),
-        boxes: boxes.flatMap(({ cards = [], stubs, ...b }) =>
-        {
-            const at = moved(b);
-            return [at, ...cards.map((c) => ({ ...c, x: round(at.x + c.x), y: round(at.y + c.y) }))];
-        }),
+        boxes: inOrder.map((b) => ({ ...b, begin: named.findIndex((ids) => ids.includes(b.id)) })),
         stubs: boxes.flatMap((b) => b.stubs.map((s) => moved({ ...s, x: b.x + s.x, y: b.y + s.y }))),
         arrows: drawn.map((a) => ({ ...a, points: a.points.map(([x, y]) => [round(x - left), round(y - top)]), label: moved(a.label) })),
     };

@@ -149,7 +149,7 @@ test('an arrow back up, or into a box with more than six in, is a stub at its so
     /* With no line into it, the hub is still under what leads to it. */
     const y = (id) => overview.boxes.find((b) => b.id === id).y;
     assert.ok(y('hub') > y('m1') && y('m1') > y('a'));
-    assert.match(svg(overview), /<a href="#a" data-to="a" class="stub user">/);
+    assert.match(svg(overview), /<a href="#a" data-from="b" data-to="a" class="stub user">/);
 });
 
 test('a start that names a group whose screens all stand alone puts those screens at the top', async () =>
