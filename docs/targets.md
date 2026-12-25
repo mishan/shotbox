@@ -34,6 +34,19 @@ It needs Python 3.11, the user's systemd, bubblewrap, nftables and `/dev/kvm`. T
 image has to be one whose Chrome lets itself be debugged, as `google_apis`
 ones do. The wrong chromedriver fails `up`, which says which Chrome it met.
 
+A browser that's already running, on this machine or another, is a target too:
+
+```toml
+[desk]
+kind = "webdriver"
+url = "http://localhost:4444"       # its driver's
+capabilities = { browserName = "firefox" }
+```
+
+Its lease keeps others off it, but starts and seals nothing, so what follows
+about networks and actions isn't true of it. With another machine's address,
+`--port` fails, as `localhost` isn't this machine there.
+
 ## Leases
 
 A lease ends at `down`, or when its time is up, counted from asking

@@ -685,6 +685,11 @@ is brittle or blind: [mutate.md](mutate.md).
 A clean phone's browser, on a lease, for a WebDriver test:
 [targets.md](targets.md).
 
+## walk
+
+The same steps in each target's browser, and one page of how they went:
+[walk.md](walk.md).
+
 ## Session options
 
 `shoot`, `run` and `start` take the session options: `--screen WxH`
