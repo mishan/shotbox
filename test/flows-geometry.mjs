@@ -83,7 +83,7 @@ export const problems = ({ width, height, boxes, arrows, stubs }) =>
         found.push(`two arrows end at ${end}`);
     for (const [n, a] of arrows.entries())
     {
-        if (a.points.at(-1)[1] <= a.points[0][1])
+        if (a.points.at(-1)[1] <= a.points[0][1] || a.points.some((p, i) => i && p[1] < a.points[i - 1][1]))
             found.push(`${name(a)} goes back up`);
         if (!onBorder(a.points[0], byId.get(a.from)))
             found.push(`${name(a)} doesn't start on its box`);
@@ -123,7 +123,7 @@ export const lost = (flow, { arrows, stubs }) =>
     const boxOf = new Map(flow.groups.flatMap((g) => g.screens.map((s) => [s.id, alone.has(s.id) ? s.id : g.id])));
     const key = (from, to, by, inferred) => `${from} -> ${to}, ${by}${inferred ? ', inferred' : ''}`;
     const wanted = new Set(flow.groups.flatMap((g) => g.screens.flatMap((s) => [...s.go ?? [], ...g.go ?? []]
-        .filter((a) => a.diagram !== false && boxOf.get(s.id) !== (boxOf.get(a.to) ?? a.to))
+        .filter((a) => a.diagram !== false && a.to !== g.id && boxOf.get(s.id) !== (boxOf.get(a.to) ?? a.to))
         .map((a) => key(boxOf.get(s.id), boxOf.get(a.to) ?? a.to, a.by ?? 'user', a.inferred === true)))));
     const drawn = [...arrows, ...stubs].map((a) => key(a.from, a.to, a.by, a.inferred));
     return [...[...wanted].filter((k) => !drawn.includes(k)).map((k) => `no ${k}`),

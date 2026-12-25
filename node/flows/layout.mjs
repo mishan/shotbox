@@ -137,7 +137,7 @@ const graph = (flow, spec) =>
             for (const a of [...s.go ?? [], ...g.go ?? []])
             {
                 const from = boxOf.get(s.id), to = boxOf.get(a.to) ?? a.to;
-                if (a.diagram === false || from === to)
+                if (a.diagram === false || from === to || a.to === g.id)
                     continue;
                 const arrow = { from, to, by: a.by ?? 'user', inferred: a.inferred === true };
                 const key = JSON.stringify(arrow);

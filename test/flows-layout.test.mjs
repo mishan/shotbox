@@ -183,6 +183,16 @@ test('neither a broken word nor a cut label splits a character made of several',
     assert.ok(texts.length > 2 && texts.every((t) => t.replace(/\.\.\.$/, '').replaceAll(family, '') === ''), JSON.stringify(texts));
 });
 
+test('an arrow to the screen\'s own group is not drawn, though the screen stands alone', async () =>
+{
+    const flow = { title: 'T', start: [{ to: 'a', say: 'x' }], overview: ['a'], groups: [
+        { id: 'g', title: 'G', screens: [{ id: 'a', title: 'A', go: [{ to: 'g', say: 'Again' }, { to: 'c', say: 'On' }] }] },
+        { id: 'h', title: 'H', screens: [{ id: 'c', title: 'C', end: 'x' }] }] };
+    const { overview } = await sound(flow, { measure });
+    assert.deepEqual([...overview.arrows, ...overview.stubs].map((a) => `${a.from} ${a.to}`), ['a h']);
+    assert.deepEqual(overview.boxes.map((box) => box.id).sort(), ['a', 'h']);
+});
+
 test('one line from a box to another says each of theirs, a long one cut and a short one instead', async () =>
 {
     const flow = { title: 'T', start: [{ to: 'a', say: 'x' }], groups: [
