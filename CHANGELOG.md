@@ -102,6 +102,13 @@
 
 ### Fixed
 
+- A plain click held its button for no time at all, and a touch
+  interface's press recognizer ignored it: it's held 50 ms now, as a
+  hand's is (#417). `--hold 0` is still instant.
+- The same key typed or pressed twice in a row reached SDL programs on
+  X11 as the key repeating, and a press was lost: `type aa` gave one
+  `a`. It's pressed again 20 ms after it was let go now (#420).
+
 - On X11, a tooltip or menu named as its program's window, as GTK 4
   names them where a program sets its name, is passed over by
   `--window` where that window matches too, so `check` no longer counts

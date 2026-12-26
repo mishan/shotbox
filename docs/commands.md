@@ -294,7 +294,11 @@ passes. `wait node` and `wait window` say what came of it.
 ## Holding keys and buttons
 
 Keys and buttons can be held, for games and for anything that reacts to
-how long they're down. `shotbox key --hold SECS CHORD...` presses the
+how long they're down. A plain click holds its button 50 ms, as a hand
+does, since a touch interface's press recognizer ignores a shorter one;
+`--hold 0` is an instant click. A key pressed again straight after it
+was let go waits 20 ms first, since SDL on X11 takes the pair for the
+key repeating and drops a press. `shotbox key --hold SECS CHORD...` presses the
 chords together, keeps them down that long, and lets go, last first;
 `shotbox click X Y --hold SECS` does that with a button. To hold one while
 doing something else, run it in the background: `shotbox key --hold 2 w &

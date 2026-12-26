@@ -1119,7 +1119,7 @@ held() {
   "$sb" run "$@" -- sh -c "'$here/held.py' held '$log' &
     '$sb' wait window held && '$sb' wait stable --window held &&
     '$sb' click 50 50 --window held && '$sb' key --hold 0.4 a d &&
-    '$sb' click 60 60 --window held --hold 0.3; st=\$?; sleep 0.3; exit \$st" || return 1
+    '$sb' click 60 60 --window held --hold 0.3 && '$sb' key b b && '$sb' type cc; st=\$?; sleep 0.3; exit \$st" || return 1
   awk '{ s = ($1 == "press" ? "+" : "-") $2; if (s != last) printf "%s ", s; last = s }' "$log"
 }
 # How long the key a was held in LOG, in hundredths of a second, from its
@@ -1127,7 +1127,15 @@ held() {
 held_for() {
   awk '$2 == "a" && !($1 in t) { t[$1] = $3 } END { printf "%d", (t["release"] - t["press"]) * 100 }' "$1"
 }
-want_held="+button1 -button1 +a +d -d -a +button1 -button1 "
+want_held="+button1 -button1 +a +d -d -a +button1 -button1 +b -b +b -b +c -c +c -c "
+# In LOG, by the events' own times: how long the first, plain, click was
+# held, and the least time a key was let go before it was pressed again.
+quick() {
+  awk '$2 == "button1" && !($1 in t) { t[$1] = $4 }
+    $1 == "release" { up[$2] = $4 }
+    $1 == "press" && ($2 in up) && (gap == "" || $4 - up[$2] < gap) { gap = $4 - up[$2] }
+    END { printf "%d %d", t["release"] - t["press"], gap }' "$1"
+}
 
 # Input: a click for focus, typed text with shifted symbols, and chords.
 "$sb" run -- sh -c "
@@ -1141,9 +1149,10 @@ want_held="+button1 -button1 +a +d -d -a +button1 -button1 "
 chords "$tmp/chords.log" && ok "shift in a chord: the shifted symbol, and back-tab" \
   || fail "shift chords"
 got=$(held "$tmp/held.log")
-[ "$got" = "$want_held" ] && [ "$(held_for "$tmp/held.log")" -ge 35 ] \
-  && ok "key and click --hold: held together, let go last first" \
-  || fail "hold: $got(a for $(held_for "$tmp/held.log")0 ms)"
+read -r click gap <<< "$(quick "$tmp/held.log")"
+[ "$got" = "$want_held" ] && [ "$(held_for "$tmp/held.log")" -ge 35 ] && [ "$click" -ge 40 ] && [ "$gap" -ge 10 ] \
+  && ok "key and click --hold: held together, let go last first; a click held, a key pressed again later" \
+  || fail "hold: $got(a for $(held_for "$tmp/held.log")0 ms, click $click ms, key again after $gap ms)"
 # down LOG [SESSION OPTIONS]: --down and --up, a key left down between two
 # commands: X11's server keeps it, and on Wayland the session's keyboard;
 # and Shift left down alone shifts the next command's key.
@@ -2787,8 +2796,10 @@ if command -v sway >/dev/null && command -v grim >/dev/null; then
   chords "$tmp/wl-chords.log" --wayland \
     && ok "wayland: shift in a chord: the shifted symbol, and back-tab" || fail "wayland: shift chords"
   got=$(held "$tmp/wl-held.log" --wayland)
-  [ "$got" = "$want_held" ] && [ "$(held_for "$tmp/wl-held.log")" -ge 35 ] \
-    && ok "wayland: key and click --hold" || fail "wayland: hold: $got(a for $(held_for "$tmp/wl-held.log")0 ms)"
+  read -r click gap <<< "$(quick "$tmp/wl-held.log")"
+  [ "$got" = "$want_held" ] && [ "$(held_for "$tmp/wl-held.log")" -ge 35 ] && [ "$click" -ge 40 ] && [ "$gap" -ge 10 ] \
+    && ok "wayland: key and click --hold; a click held, a key pressed again later" \
+    || fail "wayland: hold: $got(a for $(held_for "$tmp/wl-held.log")0 ms, click $click ms, key again after $gap ms)"
   down "$tmp/wl-down.log" --wayland && ok "wayland: key --down, then --up: held between commands, Shift alone too" \
     || fail "wayland: --down, --up: $(tr '\n' ' ' < "$tmp/wl-down.log")"
   set +e; "$sb" run --wayland -- "$sb" click 1 1 --down 2> "$tmp/err"; st=$?; set -e

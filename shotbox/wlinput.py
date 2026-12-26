@@ -40,7 +40,7 @@ import time
 
 from . import wl, xtest
 from .pad import write_ready
-from .xtest import KEYSYMS, SHIFT, XError, parse_chord
+from .xtest import AGAIN, CLICK, KEYSYMS, SHIFT, XError, parse_chord
 
 # Real modifier bits, as the keymap below maps them.
 MOD_BITS = {0xFFE1: 0x01, 0xFFE3: 0x04, 0xFFE9: 0x08, 0xFFE7: 0x08, 0xFFEB: 0x40}
@@ -142,6 +142,7 @@ class Display:
         self.seat = self._bind("wl_seat", 1)
         text, self.blank, self.keys = keymap()
         self.held = {}          # keysym: its modifier bits, while `down`
+        self.last = None        # the keysym `press` pressed last
         if self.shared:
             return
         kbd_manager = self._bind("zwp_virtual_keyboard_manager_v1", 1)
@@ -260,6 +261,9 @@ class Display:
         held, codes = self._held(keep)
         if code in codes:
             return
+        if keysym == self.last:
+            time.sleep(AGAIN)
+        self.last = keysym
         self._mods(held | mask)
         self._key(code)
         if mask:
@@ -410,6 +414,8 @@ class Display:
         self.move(x, y)
         for _ in range(count):
             self._button(button, PRESSED)
+            self.sync()
+            time.sleep(CLICK)
             self._button(button, RELEASED)
         self.sync()
 

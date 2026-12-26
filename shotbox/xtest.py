@@ -27,6 +27,12 @@ MODIFIERS = {
     "alt": 0xFFE9, "super": 0xFFEB, "meta": 0xFFE7,
 }
 SHIFT = 0xFFE1
+# A plain click is held this long, as a hand's is: a touch interface's
+# press recognizer ignores one let go the moment it came.
+CLICK = 0.05
+# A key let go and at once pressed again is, to SDL on X11 (and Xwayland),
+# the server's auto-repeat: it drops the release, and the press is a repeat.
+AGAIN = 0.02
 
 KEY_PRESS, KEY_RELEASE, BUTTON_PRESS, BUTTON_RELEASE, MOTION = 2, 3, 4, 5, 6
 
@@ -121,6 +127,7 @@ class Display:
         self.xtest = self._extension(b"XTEST")
         self.xfixes = None
         self.keymap = self._keymap()
+        self.last = None        # the keysym `press` pressed last
 
     # --- the wire -------------------------------------------------------------
 
@@ -238,8 +245,11 @@ class Display:
     def press(self, keysym, modifiers=(), keep=()):
         """Press and release one key, holding the modifier keysyms down, and
         leaving down the keys the chords in `keep`, held, hold."""
+        if keysym == self.last:
+            time.sleep(AGAIN)
         self.down(keysym, modifiers, sync=False)
         self.up(keysym, modifiers, keep)
+        self.last = keysym
 
     def down(self, keysym, modifiers=(), sync=True):
         """Press a key, modifiers first, and leave them all down. The X
@@ -297,6 +307,8 @@ class Display:
         self.move(x, y)
         for _ in range(count):
             self._fake(BUTTON_PRESS, button)
+            self.sync()
+            time.sleep(CLICK)
             self._fake(BUTTON_RELEASE, button)
         self.sync()
 
