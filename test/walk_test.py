@@ -37,8 +37,20 @@ PAGES = {
         <p id=out></p>""",
     "/reveal": """<label>Password <input type=password oninput="this.type='text'"></label>""",
 }
+# A press the page makes up, and one it hears of first and keeps to itself.
+FAR = """<p id=out></p><button style="margin-top: 3000px">Far</button><script>
+const from = performance.now(), button = document.querySelector('button');
+dispatchEvent(new PointerEvent('pointerdown'));
+const own = performance.now() - from;
+button.onpointerdown = (e) => {
+    e.stopPropagation();
+    out.textContent = [own, performance.now() - e.timeStamp].map((ms) => ms > 400 ? 'late' : 'at once').join(', ');
+};
+</script>"""
+REOPENED = """<script>onload = () => {
+    document.open(); document.write('<a href=/>Reopened</a>'); document.close(); };</script>"""
 SLIDE = (HERE.parent / "fixtures/slide.html").read_text()
-PAGES["/slide"] = SLIDE
+PAGES |= {"/slide": SLIDE, "/far": FAR, "/reopened": REOPENED}
 fails = 0
 
 
@@ -225,10 +237,23 @@ def slow(b, driver):
         got = b.walk(twice(page, said, stamps), "one", more=more)
         check(got == (0, [[W] * 2]), f"two taps {[*more]} {page}: {said}; {stamps} {got} {b.why(0)} {b.why(1)}")
         ms = json.loads((b.out / "results.json").read_text())["slow_ms"]
-        told = "busy for 1000 ms" if more else "not slowed"
+        told = "2 of 2 taps met a page kept busy for 1000 ms" if more else "taps not slowed"
         check(ms == (1000 if more else 0) and told in b.page and told in b.said, f"it says which it was: {told}")
     got = b.walk([{"name": "Close", "go": "/slide", "tap": "Close", "see": "Press 1, late"}], "one", more=("--slow",))
     check(got == (0, [[W]]), f"a single tap is late too {got} {b.why(0)}")
+    moves = {"name": "Row", "go": "/slide#moves", "tap": "Row one"}
+    for more, row in ((), "one"), (("--slow", "2000"), "two"):
+        got = b.walk([{**moves, "see": f"Took Row {row}"}], "one", more=more)
+        check(got == (0, [[W]]), f"a tap {[*more]} on a row that then moves takes row {row} {got} {b.why(0)}")
+    got = b.walk([{"name": "Far", "go": "/far", "tap": "Far", "again": 140, "see": "at once, late"},
+                  {"name": "Leave", "go": "/slide", "see": "Row"},
+                  {"name": "Link", "go": "/", "tap": {"css": "#other"}},
+                  {"name": "Reopened", "go": "/reopened", "tap": "Reopened", "see": "Front"}],
+                 "one", more=("--slow",))
+    told = [(s.get("taps"), s.get("late")) for s in b.results[0]["results"]]
+    check(got == (0, [[W] * 4]) and told == [(2, 2), (None, None), (1, 1), (1, 0)]
+          and "3 of 4 taps met" in b.said and "3 of 4 taps met" in b.page,
+          f"it counts the taps that were late {got} {told} {b.why(0)} {b.said}")
     PAGES["/over"] = SLIDE + "<div style='position:fixed;inset:0'></div>"
     got = b.walk([{"name": "x", "go": "/over", "tap": "Close", "again": 100, "within": 1}], "one")
     check(got == (1, [[B]]) and "lies over" in b.why(0), f"what's covered isn't tapped twice {b.why(0)}")

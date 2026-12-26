@@ -29,7 +29,7 @@
   each target's browser and makes one page of them, with a picture of each:
   works, broken or not tried. A `webdriver` target is a browser that's
   already running. [docs/walk.md](docs/walk.md). `--slow` keeps the page busy
-  as each press begins, as a slow phone is, in Chrome, and a step's `again`
+  as each tap begins, as a slow phone is, in Chrome, and a step's `again`
   taps twice with a set gap.
 
 - `shotbox-flows FLOW.yaml --shots DIR --check` and `checkFlow()` in the

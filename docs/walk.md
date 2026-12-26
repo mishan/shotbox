@@ -53,7 +53,7 @@ target by its port; for any other, the target is given the internet.
 
 On a slow phone a press is handled long after the finger came down, and by
 then the page may have moved. `--slow` keeps the page busy for 500 ms as each
-press begins, `--slow 800` for 800, so the same walk shows what breaks then:
+tap begins, `--slow 800` for 800, so the same walk shows what breaks then:
 
 ```sh
 shotbox walk market.toml --on desk --out fast
@@ -68,10 +68,13 @@ again = 150
 see = "Nothing bought"
 ```
 
-The page, `results.json` (`slow_ms`, 0 without) and the printed line say which
-it was. It needs Chrome, on this machine or the Android phone; any other
-browser's steps are not tried, as Firefox's driver waits for the page before
-it moves the finger on. `again` without `--slow` works there too.
+The page and the printed line say how many taps did meet a busy page, and
+`results.json` has it for each step (`taps`, `late`), and `slow_ms`, 0
+without. A page that calls `document.open()` drops what keeps it busy, so taps
+on it aren't late; a key's `press` never is. It needs Chrome, on this machine
+or the Android phone; any other browser's steps are not tried, as Firefox's
+driver waits for the page before it moves the finger on. `again` without
+`--slow` works there too.
 
 The events keep the time the finger moved in `timeStamp`, however late they're
 handled: within a few milliseconds on this machine, and some tens of them on
@@ -84,11 +87,14 @@ the phone, whose clock is set to this machine's. What to know of them:
 - While the page is busy Chrome may hand it both fingers' `pointerdown` and
   `pointerup` before the first `click`. The second click still goes to what
   is there by then.
-- A `tap` without `again` is the driver's own click, a mouse's, on the phone
-  too. One with `again` is a finger's.
+- With `--slow` or `again` a tap is a finger's. Else it's the driver's own
+  click, a mouse's, on the phone too.
+- One slow tap finds rows that move by themselves while the page is busy, as
+  the finger's click goes to what is there by then. Its `pointerdown` still
+  goes to what was there before.
 - Where a page doesn't rule zooming out with `touch-action: manipulation`,
   the phone's Chrome may take two quick taps for a zoom, and click nothing.
-- The page is busy before its own listeners hear of the press, not after,
+- The page is busy before its own listeners hear of the tap, not after,
   and its network and the rest of the machine are as fast as ever.
 
 ## Results

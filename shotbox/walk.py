@@ -211,19 +211,23 @@ def the_one(browser, at, what):
     raise Broken(f"{called} is there, but disabled" if off else f"nothing to use is {called}")
 
 
-def do(browser, site, step, secrets):
+def tap(browser, step, slow):
+    it = the_one(browser, step["tap"], PRESSED)
+    # The driver's own click is a mouse's, whose place is settled as it comes
+    # down: only a finger's click goes to what has moved there since.
+    if not slow and "again" not in step:
+        return browser.click(it)
+    if not browser.run(REACHED, {ELEMENT: it}):
+        raise Broken("something lies over what's to be tapped")
+    browser.tap(it, step.get("again"))
+
+
+def do(browser, site, step, secrets, slow):
     within = step.get("within", WITHIN)
     if "go" in step:
         browser.go(urljoin(site, step["go"]), within)
     if "tap" in step:
-        def tap():
-            it = the_one(browser, step["tap"], PRESSED)
-            if "again" not in step:
-                return browser.click(it)
-            if not browser.run(REACHED, {ELEMENT: it}):
-                raise Broken("something lies over what's to be tapped")
-            browser.tap_twice(it, step["again"])
-        until(within, tap)
+        until(within, lambda: tap(browser, step, slow))
     if "type" in step:
         text = step["type"]
 
@@ -253,10 +257,10 @@ def picture(browser, secrets, path):
     return path.name
 
 
-def one_step(browser, site, step, secrets, path):
-    got = {"result": WORKS}
+def one_step(browser, site, step, secrets, path, slow):
+    got, before = {"result": WORKS}, browser.taps
     try:
-        do(browser, site, step, secrets)
+        do(browser, site, step, secrets, slow)
     except (Broken, Refused, Silent) as e:
         got = {"result": BROKEN, "why": str(e), "silent": isinstance(e, Silent)}
     if not got.get("silent"):
@@ -266,6 +270,10 @@ def one_step(browser, site, step, secrets, path):
         except (Broken, Refused, Silent) as e:
             why = "; ".join(filter(None, [got.get("why"), str(e)]))
             got |= {"result": BROKEN, "why": why, "silent": isinstance(e, Silent)}
+    if slow and browser.taps > before:
+        got |= {"taps": browser.taps - before, "late": 0}
+        with contextlib.suppress(Refused, Silent):
+            got["late"] = browser.late()
     return got
 
 
@@ -304,7 +312,7 @@ def walk_on(name, number, site, steps, secrets, out, slow):
                     if broken and not step.get("apart"):
                         results.append({"result": NOT_TRIED, "why": f"step {broken} broke"})
                         continue
-                    results.append(one_step(browser, site, step, secrets, out / f"{n}-{number}.png"))
+                    results.append(one_step(browser, site, step, secrets, out / f"{n}-{number}.png", slow))
                     if results[-1]["result"] == BROKEN:
                         broken = broken or n
                     if results[-1].pop("silent", False):
@@ -346,8 +354,11 @@ def sentence(columns):
     return "; ".join(said) or f"All {len(every)} work"
 
 
-def pace(slow_ms):
-    return f"the page kept busy for {slow_ms} ms at each press" if slow_ms else "presses not slowed"
+def pace(report):
+    if not report["slow_ms"]:
+        return "taps not slowed"
+    late, taps = (sum(r.get(k, 0) for c in report["targets"] for r in c["results"]) for k in ("late", "taps"))
+    return f"{late} of {taps} taps met a page kept busy for {report['slow_ms']} ms"
 
 
 def html(report):
@@ -395,7 +406,7 @@ def html(report):
 <style>{STYLE}</style>
 </head>
 <body>
-<header><h1>{report["summary"]}</h1><p><small>{escape(report["walk"])}, {report["date"]}, {pace(report["slow_ms"])}</small></p></header>
+<header><h1>{report["summary"]}</h1><p><small>{escape(report["walk"])}, {report["date"]}, {pace(report)}</small></p></header>
 <main>
 {problems if broken or unstarted else ""}
 <h2>Every step</h2>
@@ -437,7 +448,7 @@ def run(a, secrets):
         r["why"] = r["why"].split("\n")[0]      # a driver's stack follows
     (a.out / "results.json").write_text(json.dumps(report, indent=2) + "\n")
     (a.out / "index.html").write_text(html(report), encoding="utf-8")
-    print(f"{report['summary']} ({pace(a.slow)})\n{a.out / 'index.html'}")
+    print(f"{report['summary']} ({pace(report)})\n{a.out / 'index.html'}")
     every = [r["result"] for c in columns for r in c["results"]]
     return 1 if BROKEN in every else 2 if NOT_TRIED in every else 0
 
@@ -458,7 +469,7 @@ def main(argv):
                    help="a target of the config's (repeatable)")
     p.add_argument("--out", type=Path, required=True, metavar="DIR", help="a new or empty folder")
     p.add_argument("--slow", type=busy_ms, nargs="?", const=SLOW_MS, default=0, metavar="MS",
-                   help=f"keep the page busy for so long at each press, as a slow phone is ({SLOW_MS}); "
+                   help=f"keep the page busy for so long at each tap, as a slow phone is ({SLOW_MS}); "
                    "Chrome only")
     secrets = Secrets()
     try:

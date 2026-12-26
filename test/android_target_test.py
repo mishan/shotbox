@@ -119,7 +119,8 @@ see = "Press 2, 200 ms apart, {late}"
             r = subprocess.run([SB, "walk", str(walk), "--on", NAME, "--out", f"{d}/out", *more],
                                capture_output=True, text=True)
             done = Path(d, "out/results.json")
-            check(r.returncode == 0, f"two taps {[*more]}: {said}, {late}; {r.stderr}"
+            told = "2 of 2 taps met" if more else "taps not slowed"
+            check(r.returncode == 0 and told in r.stdout, f"two taps {[*more]}: {said}, {late}; {r.stdout}{r.stderr}"
                   f"{'' if r.returncode == 0 or not done.exists() else done.read_text()}")
 
 

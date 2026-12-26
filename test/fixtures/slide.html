@@ -14,6 +14,8 @@ button { display: block; box-sizing: border-box; width: 100%; height: 100px; mar
 <script>
 /* A press that begins just after the rows move is refused, by when that is
    handled: enough where nothing is late. #stamped goes by the finger's time. */
+if (location.hash === '#moves')
+    setTimeout(() => box.remove(), 1500);
 let moved = -Infinity, refused = false;
 const began = [];
 addEventListener('pointerdown', (e) => {
