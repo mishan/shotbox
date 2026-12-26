@@ -119,6 +119,9 @@ def main():
 
     got, sh = up("--port", str(port))
     check(reaches(sh, "localhost", port), "the guest reaches the port it was given")
+    want = targets.adapter(NAME, targets.config()[NAME]).ram_mb
+    total = int(sh("grep MemTotal /proc/meminfo").split()[1]) // 1024
+    check(want * 0.8 < total <= want, f"the phone has the {want} MB it's given: {total} MB")
     # What it tries is really there to be reached, from out here.
     for host in ("127.0.0.1", here):
         with urllib.request.urlopen(f"http://{host}:{other}/", timeout=5) as r:
