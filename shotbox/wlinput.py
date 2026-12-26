@@ -142,7 +142,7 @@ class Display:
         self.seat = self._bind("wl_seat", 1)
         text, self.blank, self.keys = keymap()
         self.held = {}          # keysym: its modifier bits, while `down`
-        self.last = None        # the keysym `press` pressed last
+        self.last = None        # the keycode let go last, as xtest's
         if self.shared:
             return
         kbd_manager = self._bind("zwp_virtual_keyboard_manager_v1", 1)
@@ -261,11 +261,10 @@ class Display:
         held, codes = self._held(keep)
         if code in codes:
             return
-        if keysym == self.last:
-            time.sleep(AGAIN)
-        self.last = keysym
+        self._again(code)
         self._mods(held | mask)
         self._key(code)
+        self.last = code
         if mask:
             self._mods(held)
         self.sync()
@@ -278,6 +277,7 @@ class Display:
         code, mask = self._code(keysym, modifiers)
         self.held[keysym] = mask
         self._mods(self._held(keep)[0])
+        self._again(code)
         self._key(code, PRESSED)
         self.sync()
 
@@ -289,8 +289,14 @@ class Display:
         held, codes = self._held(keep)
         if code not in codes:
             self._key(code, RELEASED)
+            self.last = code
         self._mods(held)
         self.sync()
+
+    def _again(self, code):
+        if code == self.last:
+            self.sync()
+            time.sleep(AGAIN)
 
     def chord_keys(self, spec):
         """What a chord presses, however it's spelled: its keycode and

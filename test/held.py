@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A GTK 3 window that writes each key and button it gets, pressed or let
-go, to LOG, one per line with the time, and the event's own in ms:
-test/held.py TITLE LOG."""
+go, to LOG, one per line with the time, the event's own in ms, and a
+key's keycode: test/held.py TITLE LOG."""
 
 import sys
 import time
@@ -16,7 +16,7 @@ log = open(sys.argv[2], "a", buffering=1)
 
 
 def note(what, name, e):
-    log.write(f"{what} {name} {time.monotonic():.3f} {e.time}\n")
+    log.write(f"{what} {name} {time.monotonic():.3f} {e.time} {getattr(e, 'hardware_keycode', 0)}\n")
 
 
 w = Gtk.Window(title=sys.argv[1])
