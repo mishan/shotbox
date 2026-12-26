@@ -88,7 +88,9 @@ the phone, whose clock is set to this machine's. What to know of them:
   `pointerup` before the first `click`. The second click still goes to what
   is there by then.
 - With `--slow` or `again` a tap is a finger's. Else it's the driver's own
-  click, a mouse's, on the phone too.
+  click, a mouse's, on the phone too. So a slow run differs by more than lateness:
+  `pointerType` is `touch`, and `mouseover`, `mousedown` and the focus come
+  after `pointerup`, not before.
 - One slow tap finds rows that move by themselves while the page is busy, as
   the finger's click goes to what is there by then. Its `pointerdown` still
   goes to what was there before.
