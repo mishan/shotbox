@@ -18,9 +18,16 @@ KEYSYMS = {
     "Tab": 0xFF09, "BackSpace": 0xFF08, "Delete": 0xFFFF, "Insert": 0xFF63,
     "Home": 0xFF50, "End": 0xFF57, "Page_Up": 0xFF55, "Page_Down": 0xFF56,
     "Left": 0xFF51, "Up": 0xFF52, "Right": 0xFF53, "Down": 0xFF54,
-    "space": 0x20, "comma": 0x2C, "period": 0x2E, "slash": 0x2F,
-    "minus": 0x2D, "equal": 0x3D, "plus": 0x2B, "Menu": 0xFF67,
-    **{f"F{n}": 0xFFBE + n - 1 for n in range(1, 13)},
+    "Menu": 0xFF67, **{f"F{n}": 0xFFBE + n - 1 for n in range(1, 13)},
+    # X11's names for printable ASCII's symbols, which need no quoting in a
+    # shell: each run of names starts at the code its first one has.
+    **{name: start + i for start, names in (
+        (0x20, "space exclam quotedbl numbersign dollar percent ampersand apostrophe "
+               "parenleft parenright asterisk plus comma minus period slash"),
+        (0x3A, "colon semicolon less equal greater question at"),
+        (0x5B, "bracketleft backslash bracketright asciicircum underscore grave"),
+        (0x7B, "braceleft bar braceright asciitilde"))
+       for i, name in enumerate(names.split())},
 }
 MODIFIERS = {
     "ctrl": 0xFFE3, "control": 0xFFE3, "shift": 0xFFE1,

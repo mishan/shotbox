@@ -4,6 +4,13 @@
 
 ### Changes to check when upgrading
 
+- An Android target's phone has 2 GB and 3 cores by default, not 4 GB
+  and 4, and needs 4 GB free, not 6: it passes the same walkthroughs.
+  Its screen is 720x1600 at 280 dpi, the same 411 dp wide as before,
+  so its screenshots are smaller. `ram_mb` is now what the phone gets:
+  the emulator raised anything less than 4096 to 4096 for some images.
+  The first `target up` makes its snapshot again.
+
 - A tree saved by `a11y contrast --save` before this release leaves out
   every read-only text view outside a web page when measured again with
   `--from`: it doesn't say whether anything's in it. Save it again.
@@ -21,6 +28,9 @@
 
 ### Added
 
+- `key` takes X11's names for the symbols of printable ASCII, as
+  `xdotool` does: `exclam`, `at`, `question`, `underscore` and the rest,
+  which need no quoting in a shell (#421).
 - `shotbox target up NAME --port N` lends a test a clean Android phone, in
   the emulator, whose Chrome WebDriver drives and which reaches the host's
   port N and nothing else; `target act` does what WebDriver can't: back,

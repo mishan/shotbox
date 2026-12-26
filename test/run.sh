@@ -1097,17 +1097,18 @@ set +e; "$sb" run -- "$sb" play "$tmp/play-kept" > /dev/null 2> "$tmp/play-kept.
   || { fail "play, flicker --from ($st)"; cat "$tmp/play-kept.err"; }
 
 # chords LOG [SESSION OPTIONS]: Shift in a chord, into cat in a terminal:
-# the symbol on the key's shifted level, as on a keyboard (A, !, +), and
-# Shift+Tab as the terminal's back-tab, ESC [ Z.
+# the symbol on the key's shifted level, as on a keyboard (A, !, +), a
+# symbol by its X11 name (!, @, ?), and Shift+Tab as the terminal's
+# back-tab, ESC [ Z.
 chords() {
   log=$1; shift
   "$sb" run "$@" -- sh -c "
     '$sb' term --size 40x6 --log '$log' -- sh -c cat & t=\$!
     '$sb' wait window shotbox-term && '$sb' wait stable --window shotbox-term &&
     '$sb' click 20 20 --window shotbox-term &&
-    '$sb' key shift+a shift+1 plus shift+Tab Return
+    '$sb' key shift+a shift+1 plus exclam at question shift+Tab Return
     st=\$?; sleep 0.5; kill \$t 2>/dev/null; exit \$st" \
-    && grep -aq 'A!+' "$log" && grep -aq "$(printf '\033')\[Z" "$log"
+    && grep -aq 'A!+!@?' "$log" && grep -aq "$(printf '\033')\[Z" "$log"
 }
 
 # held LOG [SESSION OPTIONS]: keys and a button held for a while, into
@@ -1159,7 +1160,7 @@ again() {
   st=\$?; sleep 0.5; kill \$t 2>/dev/null; exit \$st" \
   && grep -aq 'Hi, you! 1+1=2 ~/a_b <x>' "$tmp/input.log" \
   && ok "click, type and key reach the program" || fail "input"
-chords "$tmp/chords.log" && ok "shift in a chord: the shifted symbol, and back-tab" \
+chords "$tmp/chords.log" && ok "shift in a chord: the shifted symbol, and back-tab; symbols by X11 name" \
   || fail "shift chords"
 got=$(held "$tmp/held.log")
 click=$(clicked "$tmp/held.log")
