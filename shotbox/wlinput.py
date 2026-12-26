@@ -142,7 +142,7 @@ class Display:
         self.seat = self._bind("wl_seat", 1)
         text, self.blank, self.keys = keymap()
         self.held = {}          # keysym: its modifier bits, while `down`
-        self.last = None        # the keycode let go last, as xtest's
+        self.released = {}      # keycode: when it was let go, as xtest's
         if self.shared:
             return
         kbd_manager = self._bind("zwp_virtual_keyboard_manager_v1", 1)
@@ -224,7 +224,13 @@ class Display:
 
     def _key(self, code, state=None):
         for s in ((PRESSED, RELEASED) if state is None else (state,)):
+            wait = self.released.get(code, 0) + AGAIN - time.monotonic()
+            if s == PRESSED and wait > 0:
+                self.sync()
+                time.sleep(wait)
             self._send(self.keyboard, 1, struct.pack("<III", self._ms(), code - 8, s))
+            if s == RELEASED:
+                self.released[code] = time.monotonic()
 
     def _mods(self, mask):
         self._send(self.keyboard, 2, struct.pack("<IIII", mask, 0, 0, 0))
@@ -261,10 +267,8 @@ class Display:
         held, codes = self._held(keep)
         if code in codes:
             return
-        self._again(code)
         self._mods(held | mask)
         self._key(code)
-        self.last = code
         if mask:
             self._mods(held)
         self.sync()
@@ -277,7 +281,6 @@ class Display:
         code, mask = self._code(keysym, modifiers)
         self.held[keysym] = mask
         self._mods(self._held(keep)[0])
-        self._again(code)
         self._key(code, PRESSED)
         self.sync()
 
@@ -289,14 +292,8 @@ class Display:
         held, codes = self._held(keep)
         if code not in codes:
             self._key(code, RELEASED)
-            self.last = code
         self._mods(held)
         self.sync()
-
-    def _again(self, code):
-        if code == self.last:
-            self.sync()
-            time.sleep(AGAIN)
 
     def chord_keys(self, spec):
         """What a chord presses, however it's spelled: its keycode and
@@ -358,6 +355,9 @@ class Display:
                 if not self._conn:
                     self._conn = self._connect()
                 s, replies = self._conn
+                # The server answers once it's done: typing pauses before
+                # each key pressed again.
+                s.settimeout(30 + AGAIN * len(call[1]) if call[0] == "type" else 30)
                 s.sendall(json.dumps(call).encode() + b"\n")
                 reply = json.loads(replies.readline() or b"null")
             except TimeoutError:

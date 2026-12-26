@@ -32,7 +32,7 @@ SHIFT = 0xFFE1
 CLICK = 0.05
 # A key let go and at once pressed again is, to SDL on X11 (and Xwayland),
 # the server's auto-repeat: it drops the release, and the press is a repeat.
-# It goes by keycode, so `a` and `A` are the same key.
+# It goes by keycode, so `a` and `A` are the same key, and Shift is one too.
 AGAIN = 0.02
 
 KEY_PRESS, KEY_RELEASE, BUTTON_PRESS, BUTTON_RELEASE, MOTION = 2, 3, 4, 5, 6
@@ -128,7 +128,7 @@ class Display:
         self.xtest = self._extension(b"XTEST")
         self.xfixes = None
         self.keymap = self._keymap()
-        self.last = None        # the keycode let go last
+        self.released = {}      # keycode: when it was let go
 
     # --- the wire -------------------------------------------------------------
 
@@ -223,6 +223,13 @@ class Display:
         return keymap
 
     def _fake(self, kind, detail, x=0, y=0):
+        if kind == KEY_PRESS:
+            wait = self.released.get(detail, 0) + AGAIN - time.monotonic()
+            if wait > 0:
+                self.sync()
+                time.sleep(wait)
+        elif kind == KEY_RELEASE:
+            self.released[detail] = time.monotonic()
         self._request(struct.pack("<BBHBBxxIIIIhhIHBB", self.xtest, 2, 9, kind, detail,
                                   0, self.root if kind == MOTION else 0, 0, 0,
                                   x, y, 0, 0, 0, 0))
@@ -255,9 +262,6 @@ class Display:
         code, held = self._codes(keysym, modifiers)
         for c in held:
             self._fake(KEY_PRESS, c)
-        if code == self.last:
-            self.sync()
-            time.sleep(AGAIN)
         self._fake(KEY_PRESS, code)
         if sync:
             self.sync()
@@ -274,8 +278,6 @@ class Display:
         for c in [code, *reversed(held)]:
             if c not in kept:
                 self._fake(KEY_RELEASE, c)
-        if code not in kept:
-            self.last = code
         self.sync()
 
     def chord_keys(self, spec):

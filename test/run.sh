@@ -1134,7 +1134,7 @@ clicked() {
 }
 # again LOG [SESSION OPTIONS]: a key pressed again, in one process, every
 # way: twice, typed twice, by its shifted symbol, after a hold, after
-# --up; prints the least time, in ms, from a key let go to that key, by
+# --up, after another key's --up, and Shift; prints the least time, in ms, from a key let go to that key, by
 # its keycode, pressed again: SDL on X11 takes under 2 ms for a repeat.
 again() {
   log=$1; shift
@@ -1142,7 +1142,9 @@ again() {
   "$sb" run "$@" -- sh -c "'$here/held.py' held '$log' &
     '$sb' wait window held && '$sb' wait stable --window held &&
     printf '%s\n' 'click 50 50 --window held' 'key b b' 'type cc' 'type aA' 'key --hold 0.1 d' 'key d' \
-      'key --down e' 'key --up e' 'key e' | '$sb' play - && sleep 0.3" || return 1
+      'key --down e' 'key --up e' 'key e' \
+      'key --down f' 'key --down g' 'key --up f' 'key --up g' 'key --down f' 'key --up f' \
+      'key shift' 'key shift+h' 'key shift+i' | '$sb' play - && sleep 0.3" || return 1
   awk '$1 == "release" { up[$5] = $4; n++ }
     $1 == "press" && ($5 in up) && (gap == "" || $4 - up[$5] < gap) { gap = $4 - up[$5] }
     END { printf "%d %d", n, gap }' "$log"
