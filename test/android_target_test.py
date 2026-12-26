@@ -179,7 +179,7 @@ def main():
     act("rotate", "portrait")
     check(soon(lambda: js("innerWidth < innerHeight")), "rotate portrait turns it back")
     time.sleep(1)
-    sh("input tap 540 1700")
+    sh("input tap 540 1100")
     act("permission", "deny")
     check(soon(lambda: ask(got, "GET", s + "/title") == "1"), "permission deny reaches the page")
     with tempfile.TemporaryDirectory() as d:
@@ -210,7 +210,7 @@ def main():
     check("Example" in ask(got, "GET", s + "/title"), "and so does its browser")
     ask(got, "POST", s + "/url", {"url": f"http://localhost:{port}/"})
     time.sleep(1)
-    sh("input tap 540 1700")
+    sh("input tap 540 1100")
     r = sb("act", got["lease"], "permission", "allow")
     state = "return navigator.permissions.query({name: 'geolocation'}).then(p => p.state)"
     check(soon(lambda: ask(got, "POST", s + "/execute/sync", {"script": state, "args": []})
