@@ -14,6 +14,13 @@ from .session import SessionError
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 ANSWER = 30     # seconds a driver gets for what should take it none
 START = 120     # and to start its browser
+PRESS_MS = 60
+# On the window and first of all, so a press's every listener is late, and
+# its events, already stamped, wait in the browser's own queue.
+BUSY = """addEventListener('pointerdown', (e) => {
+    const end = performance.now() + %d;
+    while (e.isTrusted && performance.now() < end);
+}, { capture: true });"""
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
 
 
@@ -85,6 +92,7 @@ class Browser:
             self.url, caps = f"{url}/session/{got['sessionId']}", got["capabilities"]
             self.name = " ".join(str(caps[k]) for k in ("browserName", "browserVersion", "platformName")
                                  if caps.get(k))
+            self.is_chrome = "goog:chromeOptions" in caps
 
     def post(self, path, timeout=None, **body):
         return ask(f"{self.url}/{path}", "POST", body, timeout)
@@ -102,6 +110,26 @@ class Browser:
 
     def click(self, element):
         self.post(f"element/{element}/click")
+
+    def tap_twice(self, element, gap_ms):
+        def wait(ms):
+            return {"type": "pause", "duration": ms}
+        press = [{"type": "pointerDown", "button": 0}, wait(PRESS_MS), {"type": "pointerUp", "button": 0}]
+        finger = [{"type": "pointerMove", "duration": 0, "x": 0, "y": 0, "origin": {ELEMENT: element}},
+                  *press, wait(gap_ms), *press]
+        # chromedriver holds the second press back until a busy page has
+        # handled the first, unless another finger has something left to do.
+        idle = [wait(0)] * (len(finger) + 2)
+        self.post("actions", actions=[
+            {"type": "pointer", "id": name, "parameters": {"pointerType": "touch"}, "actions": actions}
+            for name, actions in (("finger", finger), ("idle", idle))])
+
+    def slow(self, ms):
+        """Keep each page to come busy for so long as each press on it begins."""
+        if not self.is_chrome:
+            raise SessionError(f"--slow needs Chrome, and this is {self.name}")
+        self.post("goog/cdp/execute", cmd="Page.addScriptToEvaluateOnNewDocument",
+                  params={"source": BUSY % ms})
 
     def type(self, element, text):
         self.post(f"element/{element}/value", text=text)
