@@ -1149,7 +1149,7 @@ quick() {
 chords "$tmp/chords.log" && ok "shift in a chord: the shifted symbol, and back-tab" \
   || fail "shift chords"
 got=$(held "$tmp/held.log")
-read -r click gap <<< "$(quick "$tmp/held.log")"
+q=$(quick "$tmp/held.log"); click=${q% *}; gap=${q#* }
 [ "$got" = "$want_held" ] && [ "$(held_for "$tmp/held.log")" -ge 35 ] && [ "$click" -ge 40 ] && [ "$gap" -ge 10 ] \
   && ok "key and click --hold: held together, let go last first; a click held, a key pressed again later" \
   || fail "hold: $got(a for $(held_for "$tmp/held.log")0 ms, click $click ms, key again after $gap ms)"
@@ -2796,7 +2796,7 @@ if command -v sway >/dev/null && command -v grim >/dev/null; then
   chords "$tmp/wl-chords.log" --wayland \
     && ok "wayland: shift in a chord: the shifted symbol, and back-tab" || fail "wayland: shift chords"
   got=$(held "$tmp/wl-held.log" --wayland)
-  read -r click gap <<< "$(quick "$tmp/wl-held.log")"
+  q=$(quick "$tmp/wl-held.log"); click=${q% *}; gap=${q#* }
   [ "$got" = "$want_held" ] && [ "$(held_for "$tmp/wl-held.log")" -ge 35 ] && [ "$click" -ge 40 ] && [ "$gap" -ge 10 ] \
     && ok "wayland: key and click --hold; a click held, a key pressed again later" \
     || fail "wayland: hold: $got(a for $(held_for "$tmp/wl-held.log")0 ms, click $click ms, key again after $gap ms)"
