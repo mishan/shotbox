@@ -27,6 +27,13 @@ MODIFIERS = {
     "alt": 0xFFE9, "super": 0xFFEB, "meta": 0xFFE7,
 }
 SHIFT = 0xFFE1
+# A plain click is held this long, as a hand's is: a touch interface's
+# press recognizer ignores one let go the moment it came.
+CLICK = 0.05
+# A key let go and at once pressed again is, to SDL on X11 (and Xwayland),
+# the server's auto-repeat: it drops the release, and the press is a repeat.
+# It goes by keycode, so `a` and `A` are the same key, and Shift is one too.
+AGAIN = 0.02
 
 KEY_PRESS, KEY_RELEASE, BUTTON_PRESS, BUTTON_RELEASE, MOTION = 2, 3, 4, 5, 6
 
@@ -121,6 +128,7 @@ class Display:
         self.xtest = self._extension(b"XTEST")
         self.xfixes = None
         self.keymap = self._keymap()
+        self.released = {}      # keycode: when it was let go
 
     # --- the wire -------------------------------------------------------------
 
@@ -215,6 +223,13 @@ class Display:
         return keymap
 
     def _fake(self, kind, detail, x=0, y=0):
+        if kind == KEY_PRESS:
+            wait = self.released.get(detail, 0) + AGAIN - time.monotonic()
+            if wait > 0:
+                self.sync()
+                time.sleep(wait)
+        elif kind == KEY_RELEASE:
+            self.released[detail] = time.monotonic()
         self._request(struct.pack("<BBHBBxxIIIIhhIHBB", self.xtest, 2, 9, kind, detail,
                                   0, self.root if kind == MOTION else 0, 0, 0,
                                   x, y, 0, 0, 0, 0))
@@ -297,6 +312,8 @@ class Display:
         self.move(x, y)
         for _ in range(count):
             self._fake(BUTTON_PRESS, button)
+            self.sync()
+            time.sleep(CLICK)
             self._fake(BUTTON_RELEASE, button)
         self.sync()
 
