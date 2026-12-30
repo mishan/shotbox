@@ -284,6 +284,14 @@ def toplevels(Atspi, window=None, timeout=10):
         CUT.update(cut)
 
 
+def answer(ask, *args, gone=None):
+    """What `ask` answers, or `gone` if its program or window is."""
+    try:
+        return ask(*args)
+    except Exception:
+        return gone
+
+
 def find_toplevels(Atspi, window=None):
     @cache
     def shown():
@@ -309,16 +317,17 @@ def find_toplevels(Atspi, window=None):
     apps = []
     QUIET.clear()
     CUT.clear()
-    for i in range(desktop.get_child_count()):
-        app = desktop.get_child_at_index(i)
+    # All before any is asked, as one that exits then moves those after it up.
+    listed = [answer(desktop.get_child_at_index, i) for i in range(desktop.get_child_count())]
+    for i, app in enumerate(listed):
         if app is None:
             continue
         # Asked first: a program that doesn't answer isn't asked its name too.
-        count = app.get_child_count()
+        count = answer(app.get_child_count, gone=-1)
         if count < 0:   # no answer, after libatspi's timeout: busy, or hung; or exited
             stalled(app)
         else:
-            apps.append((app.get_name() or "", i, app, count))
+            apps.append((answer(app.get_name) or "", i, app, count))
 
     def picks(got):
         if window.startswith("app="):
@@ -327,14 +336,14 @@ def find_toplevels(Atspi, window=None):
 
     hits = []
     for name, _, app, count in sorted(apps, key=lambda a: a[:2]):
-        tops = [app.get_child_at_index(j) for j in range(count)]
+        tops = [answer(app.get_child_at_index, j) for j in range(count)]
         # One not given: closed since, or its program stopped answering, cut
         # if it may own a window being read.
-        if any(t is None for t in tops) and app.get_child_count() < 0 and stalled(
+        if any(t is None for t in tops) and answer(app.get_child_count, gone=-1) < 0 and stalled(
                 app, cut=window is None or bool(owners() & {pid_of(app), None})):
             continue
         tops = [t for t in tops if t is not None]
-        names = [t.get_name() or "" for t in tops]
+        names = [answer(t.get_name) or "" for t in tops]
         if window is None:
             hits += [(app, t) for t in tops]
             continue
@@ -541,7 +550,7 @@ def walk(Atspi, window=None, timeout=10, bounds=False, until=None):
         """For a node that said it's defunct, or failed to answer: true if
         it's only gone, as a closing popover is; Cut if its program stopped
         answering partway through."""
-        if app.get_child_count() < 0 and stalled(app, cut=True):
+        if answer(app.get_child_count, gone=-1) < 0 and stalled(app, cut=True):
             raise Cut
         return True
 
@@ -614,7 +623,7 @@ def walk(Atspi, window=None, timeout=10, bounds=False, until=None):
                 role = top.get_role()
                 path = f"{role_name(Atspi, top, role)} {json.dumps(top.get_name() or '')}"
             except SessionError:   # paged()'s, about the window asked for
-                if app.get_child_count() >= 0 or not stalled(app, cut=True):
+                if answer(app.get_child_count, gone=-1) >= 0 or not stalled(app, cut=True):
                     raise
                 raise Cut from None
             except Exception:   # gone while we looked: a window closing
@@ -802,7 +811,8 @@ def gone(acc):
         app = acc.get_application()
     except Exception:
         return True
-    return not (app is not None and app.get_child_count() < 0 and stalled(app, cut=True))
+    return not (app is not None and answer(app.get_child_count, gone=-1) < 0
+                and stalled(app, cut=True))
 
 
 def undrawn(Atspi, n):

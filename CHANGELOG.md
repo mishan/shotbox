@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A program that exits while an `a11y` command reads the screen no longer
+  ends it with a traceback ("The application no longer exists"), nor has
+  another program's windows left out.
+- `shoot` no longer now and then takes a frame from further on in a playing
+  video for its first.
+
 ## 0.13.0 — 2026-12-29
 
 Web pages: what's wrong with a page's layout, what a press or a tap really

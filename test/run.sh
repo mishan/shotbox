@@ -1361,6 +1361,10 @@ if atspi; then
   out=$("$sb" run --a11y -- sh -c "'$here/window.py' g3 & '$sb' a11y tree --window g3")
   [ "$out" = "$(printf 'frame "g3"\n  label "a window"')" ] && ok "a11y: a GTK 3 window's tree" \
     || fail "a11y: GTK 3: $out"
+  set +e; "$sb" run --a11y -- python3 "$here/gone_test.py" > "$tmp/gone.log" 2>&1; st=$?; set -e
+  cat "$tmp/gone.log"
+  fails=$((fails + $(grep -c '^FAIL' "$tmp/gone.log" || true)))
+  [ $st = 0 ] || grep -q "^FAIL" "$tmp/gone.log" || fail "gone_test.py: status $st"
   # With no title, GTK's X window is named after the program, python3.
   out=$("$sb" run --a11y -- sh -c "'$app' untitled & '$sb' a11y tree --window python3" | head -1)
   [ "$out" = 'frame ""' ] && ok "a11y: a window with no name goes by the display's" \
