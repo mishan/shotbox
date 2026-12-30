@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A program that exits while an `a11y` command reads the screen no longer
+  ends it with a traceback ("The application no longer exists"), nor has
+  another program's windows left out.
+
 ## 0.13.0 — 2026-12-29
 
 Web pages: what's wrong with a page's layout, what a press or a tap really
