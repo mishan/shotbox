@@ -1,0 +1,17 @@
+site = "http://localhost:8471"
+
+[[step]]
+name = "Open the shop"
+go = "/"
+see = "Mugs"
+
+[[step]]
+name = "Add the Moss mug"
+tap = { css = ".mug:first-child button" }
+see = "Your order"
+
+[[step]]
+name = "Buy it"
+tap = "Buy now"
+see = "Thank you"
+within = 4

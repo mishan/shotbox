@@ -1,5 +1,7 @@
 # Gamepads
 
+![`shotbox pad` steering a game: the dot goes after the star, and the score goes up](clips/pad.gif)
+
 `--gamepads N` gives the session N virtual Xbox 360 controllers (1 to 4),
 made with Linux's uinput, so a game reads them as it reads a pad plugged
 in: SDL names them "Xbox 360 Controller", and older games find them as

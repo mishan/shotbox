@@ -26,10 +26,10 @@ script or CI.
 Nothing in a session reaches your desktop or speakers by accident, and with
 `--net loopback`, not your network either.
 
-![shotbox finding an unnamed button and faint text and hearing what Orca says of them, comparing pictures, hearing a dropout, catching flicker, driving a game with a gamepad and finding a brittle, blind test](https://raw.githubusercontent.com/mishan/shotbox/main/docs/demo.gif)
+![A shop ships larger photos. shotbox finds words cut off and too faint, a tap on Buy now that a message covered, what changed on each screen, and that buying works in Chrome and Firefox but not on an Android phone; then that it's fixed. Last, a button with no name in a program](https://raw.githubusercontent.com/mishan/shotbox/main/docs/demo.gif)
 
-Made with shotbox: each scene is a [`play` script](https://github.com/mishan/shotbox/tree/main/demo) in a sealed
-session, recorded by `shotbox record`. [With sound](https://github.com/mishan/shotbox/blob/main/docs/demo.mp4).
+Every result in it is one that shotbox gave: [how it's made](https://github.com/mishan/shotbox/tree/main/demo),
+and [as a video](https://github.com/mishan/shotbox/blob/main/docs/demo.mp4).
 
 Worked examples: [recipes](https://github.com/mishan/shotbox/blob/main/docs/recipes.md). Other tools that drive a GUI:
 [how it compares](https://github.com/mishan/shotbox/blob/main/docs/comparison.md).

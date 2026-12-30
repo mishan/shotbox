@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>shotbox: the demo's stage</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; width: 960px; height: 600px; overflow: hidden; background: #161a22; color: #f2f4f8; font: 24px/1.35 Cantarell, system-ui, sans-serif }
+section { position: absolute; inset: 0 0 84px; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s }
+section.on { opacity: 1; visibility: visible }
+#caption { position: absolute; inset: auto 0 0; height: 84px; display: flex; align-items: center; gap: 18px; padding: 0 32px; background: #0d1016; font-size: 27px; font-weight: bold }
+#caption code { color: #f5b83d; font: bold 27px 'DejaVu Sans Mono', monospace }
+.frame { position: absolute; overflow: hidden; border-radius: 14px; background: #fff; box-shadow: 0 8px 30px #0009 }
+.frame iframe { border: 0; transform-origin: 0 0; position: absolute; inset: 0 auto auto 0; transition: opacity .5s }
+.phone { border: 7px solid #3a4150; border-radius: 26px }
+.card { position: absolute; display: flex; gap: 26px; align-items: center; padding: 18px 24px; background: #222834; border-radius: 14px; opacity: 0; transform: translateY(24px); transition: opacity .35s, transform .35s }
+.card.in { opacity: 1; transform: none }
+.card img { border-radius: 8px; max-width: 330px }
+.bad { color: #ff9a8f; font-weight: bold } .good { color: #8fe39a; font-weight: bold } small { color: #b9c1cf; font-size: 21px }
+#finger { position: absolute; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: #ffffffb0; border: 3px solid #161a22; transition: transform .1s; z-index: 5 }
+#finger.down { transform: scale(.72); background: #f5b83d }
+.device { position: absolute; top: 30px; text-align: center }
+.device .frame { position: relative; margin: 0 auto 14px } .device img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 0 0 }
+</style>
+<section id="change"></section><section id="look"></section><section id="tap"></section><section id="compare"></section>
+<section id="walk"></section><section id="replay"></section><section id="program"></section><section id="end"></section>
+<div id="caption"></div>
+</html>

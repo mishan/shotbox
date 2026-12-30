@@ -1,5 +1,7 @@
 # Mutation testing
 
+![`shotbox mutate` finding a test brittle, as it clicks where Pay was drawn, and blind to its price](clips/mutate.gif)
+
 `shotbox mutate` runs a browser test against small changes to the page
 it tests, to find a test that fails on a change that shouldn't matter
 (BRITTLE) or passes on one that should (BLIND):

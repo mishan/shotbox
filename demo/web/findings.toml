@@ -1,0 +1,20 @@
+title = "Mug shop: larger photos"
+date = "2026-12-29"
+summary = "On a phone, the news covers Buy now."
+
+[[finding]]
+id = "news-covers-buy"
+title = "The news covers Buy now on a phone"
+severity = "critical"
+on = ["phone"]
+seen = "A message slides over Buy now, and the tap lands on it."
+expected = "Buy now can be pressed."
+steps = ["Open the order", "Press Buy now"]
+
+[finding.replay]
+right = { see = ["Your order", "Buy now"], no = "covered" }
+wrong = { see = "Your order", has = "covered" }
+
+[[finding.replay.step]]
+name = "Open the order"
+go = "/order"

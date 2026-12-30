@@ -1,7 +1,33 @@
-# The README's demo
+# The demos
 
-Six scenes, each a sealed session with a terminal, beside a small GTK 4
-app in the first five, played by its `.play` script, then a closing card:
+## The README's film
+
+`web/` has a small shop in three versions (`shop.mjs`): before a change,
+after it, with what it broke, and fixed. `web/record.sh` asks shotbox about
+them, and `web/film.mjs` films the answers on `web/stage.html`:
+
+- `collect.mjs`: `sweep`, `taps`, and `shoot` with `beforeAfter`
+- `buy.toml`: `shotbox walk` in Chrome, Firefox and an Android phone
+- `findings.toml`: `shotbox replay`, on that phone
+- `shotbox check` on `sketchpad.py`
+
+What it shows as found is read from their results, and it stops if one
+of them didn't find what the film says. The finger is drawn for the film.
+
+```
+npm install && npx playwright install chromium
+demo/web/record.sh OUT-DIR
+```
+
+writes `OUT-DIR/demo.mp4` and `demo.gif`, in about six minutes. It needs
+ffmpeg, GTK 4, and [targets](../docs/targets.md) named `chrome`, `firefox` and
+`phone`. `node demo/web/film.mjs OUT-DIR/got OUT-DIR tap` films just that
+scene again.
+
+## The clips in the docs
+
+Six, each a sealed session with a terminal, beside a small GTK 4 app in the
+first five, played by its `.play` script:
 
 - `a11y.play`: `a11y lint` and `a11y contrast` find Sketchpad's
   (`sketchpad.py`) unnamed button and faint text, and `a11y speak` hears
@@ -18,17 +44,13 @@ app in the first five, played by its `.play` script, then a closing card:
   moved, which it fails (BRITTLE: it clicks where Pay was drawn), and
   with the price changed, which it passes (BLIND: it never checks it).
 
-To record it again, with shotbox, PyGObject with GTK 4, libadwaita and
-VTE, Orca, xdotool, ImageMagick, ffmpeg (with libass) and Node on PATH,
-and Playwright's Chromium (`npm install && npx playwright install
-chromium` in this checkout):
+To record them again, with shotbox, PyGObject with GTK 4, libadwaita and
+VTE, Orca, xdotool, ImageMagick, ffmpeg and Node on PATH, and Playwright's
+Chromium as above:
 
 ```
 demo/record.sh OUT-DIR
 ```
 
-which writes `OUT-DIR/demo.mp4` and `OUT-DIR/demo.gif`; `demo/record.sh
-OUT-DIR mutate` records just that scene, as `OUT-DIR/mutate.mp4`, to
-check it in under a minute before a full take. `captions.srt`
-is timed to the scenes' lengths (each `.play`'s `record --seconds`), so
-a scene made longer moves the captions after it.
+which writes `OUT-DIR/NAME.mp4` and `NAME.gif` for each, or with a name after
+it, just that one's. `docs/clips/` has the GIFs, and the sound's MP4.
