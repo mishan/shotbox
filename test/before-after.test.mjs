@@ -241,8 +241,8 @@ test('before-after: two runs of one build have no changes, however slow its serv
 
     /* They do differ, left alone. */
     const loose = await join(...await Promise.all([go({ time: null }, { film: more.film }), go({ time: null }, { film: more.film })]));
-    assert.deepEqual([...new Set(loose.changed.map((v) => v.page))].sort(), ['clock', 'server']);
-    assert.deepEqual([...new Set(loose.doubted.map((v) => v.page))].sort(), ['clock', 'server']);
+    assert.deepEqual([...new Set(loose.changed.map((v) => v.page))].sort(), ['clock', 'server'], loose.text);
+    assert.deepEqual([...new Set(loose.doubted.map((v) => v.page))].sort(), ['clock', 'server'], loose.text);
 });
 
 /* Everything a run says of a view, each left out, emptied or made other, on one

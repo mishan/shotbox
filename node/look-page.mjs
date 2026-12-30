@@ -105,6 +105,8 @@ export const eyes = () =>
             for (const v of document.querySelectorAll('video'))
             {
                 v.pause();
+                /* One on its way to the screen would be put over the one sought. */
+                await frames();
                 /* Till that's on the screen, not only sought: a busy browser may
                    leave the frame before there. */
                 let there = !v.requestVideoFrameCallback || v.readyState < 2;
