@@ -56,11 +56,12 @@ export async function shop (version, port = 0)
 {
     if (!css[version])
         throw new Error(`no version ${version}`);
+    const made = new Map(Object.entries(pages).map(([at, make]) => [at, make(version)]));
     const server = createServer((req, res) =>
     {
-        const make = pages[req.url];
-        res.writeHead(make || req.url === '/buy' ? 200 : 404, { 'content-type': 'text/html' });
-        res.end(make ? make(version) : 'ok');
+        const html = made.get(req.url);
+        res.writeHead(html || req.url === '/buy' ? 200 : 404, { 'content-type': 'text/html' });
+        res.end(html ?? 'ok');
     });
     await new Promise((resolve, reject) => server.on('error', reject).listen(port, '127.0.0.1', resolve));
     return { url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close(); } };
