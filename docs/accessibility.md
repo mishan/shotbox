@@ -6,6 +6,8 @@ program does reaches your desktop's screen reader. `--a11y` gives the
 session a bus of its own instead, so what a screen reader would hear can
 be read, linted and walked, headless, in CI.
 
+![`a11y lint` and `contrast` finding an unnamed button and faint text, Orca saying just "button", and all three again after the fix](clips/a11y.gif)
+
 ## Everything at once
 
 `shotbox check --window RE -- COMMAND` starts a program in a session of

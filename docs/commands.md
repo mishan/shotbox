@@ -383,6 +383,8 @@ or a pointer of its own, as an emulator draws.
 
 ## flicker
 
+![`shotbox flicker` finding a strip of a picture that turns black and back, and its frames](clips/flicker.gif)
+
 `shotbox flicker [--window RE] [--crop G] [--seconds 2] [--frames DIR | --from DIR]` watches for a
 part of the screen that keeps switching between two looks, or flashes
 another once and comes back, and fails (1) if one does: a strip of the
@@ -575,6 +577,8 @@ ready -- shotbox term ...`.
 
 ## compare
 
+![`shotbox compare` of a window before and after a fix: the pixels that differ, and the label they're in](clips/pictures.gif)
+
 **`shotbox compare A.png B.png [--diff D.png] [--fuzz 1%] [--max N]`**
 counts the pixels that differ, and says the box they're in, and fails if
 more than `--max` (0) do. With a committed picture, that's a visual
@@ -643,6 +647,10 @@ chart, a team in a game) that looks the same in one of them needs another
 cue. `capture` and `shoot` take `--vision KIND` to take a picture that way.
 
 ## listen
+
+![`shotbox listen` finding a gap of 229 ms in a chime](clips/sound.gif)
+
+[With its sound](clips/sound.mp4).
 
 **`shotbox listen IN.wav`** says how loud a recording of a session's
 sound is (`shotbox record OUT.wav`), its peak and RMS in dBFS, and where
