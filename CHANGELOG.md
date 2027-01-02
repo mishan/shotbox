@@ -6,6 +6,8 @@
 
 - `walk`: a list in `tap`, with `between`, taps several things at a set pace,
   each where it was before the first was pressed.
+- `target`: `package`, for a plugged-in device, names another build of Chrome,
+  such as Chromium on one whose own Chrome is too old.
 
 ### Fixed
 
