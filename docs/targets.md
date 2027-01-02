@@ -150,6 +150,7 @@ kind = "android-device"
 serial = "..."                      # as `adb devices` shows it; told to nobody
 adb = "/opt/android-sdk/platform-tools/adb"
 chromedriver = "/opt/chromedriver"  # of the device's Chrome's major version
+package = "org.chromium.chrome"     # another build of Chrome, such as Chromium; com.android.chrome if left out
 ```
 
 Turn on USB debugging, plug it in and allow this machine on its screen.

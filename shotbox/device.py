@@ -18,8 +18,6 @@ from . import targets
 from .android import CHROME, Android, until
 from .session import SessionError
 
-# Without androidKeepAppDataDir, chromedriver clears all of Chrome's data.
-OPTIONS = {"androidPackage": CHROME, "androidKeepAppDataDir": True}
 # In the order they're put back: a rotation counts once auto-rotate is off.
 SETTINGS = (("system", "user_rotation"), ("system", "accelerometer_rotation"),
             ("system", "font_scale"), ("secure", "show_ime_with_hard_keyboard"),
@@ -55,13 +53,14 @@ def alone(lease):
 
 class Device(Android):
     sealed = False
-    capabilities = {"browserName": "chrome", "goog:chromeOptions": OPTIONS}
 
     def __init__(self, conf):
         self.conf, self.serial = conf, str(conf["serial"])
         self.adb_path, self.driver = (Path(conf[k]).resolve() for k in ("adb", "chromedriver"))
         self.memory_gb = conf.get("memory_gb", 0)
         self.name = "the device"
+        # Without androidKeepAppDataDir, chromedriver clears all of Chrome's data.
+        self.options = {"androidPackage": conf.get("package", CHROME), "androidKeepAppDataDir": True}
 
     def clean(self, text):
         return text.replace(self.serial, self.name)
@@ -188,14 +187,14 @@ class Device(Android):
             raise SessionError(f"chromedriver ends as it starts, with status {self.proc.returncode}")
         url = f"http://127.0.0.1:{port}"
         self.capabilities = {"browserName": "chrome", "goog:chromeOptions": dict(
-            OPTIONS, androidDeviceSerial=self.serial)}
+            self.options, androidDeviceSerial=self.serial)}
         side = min(map(int, self.shell(None, "wm size").splitlines()[0].split()[-1].split("x")))
         self.tap = f"{side // 2} {side // 2}"   # on the screen whichever way it's turned
         try:
             self.works(lease, url)
         except (SessionError, OSError) as e:
             raise SessionError(self.clean(str(e))) from None
-        return {"webdriver": self.front(url), "capabilities": Device.capabilities}
+        return {"webdriver": self.front(url), "capabilities": {"browserName": "chrome", "goog:chromeOptions": self.options}}
 
     def drive(self):
         """Start chromedriver, and say on which port, or None if it ended."""
@@ -259,6 +258,6 @@ class Device(Android):
         always, first = caps.setdefault("alwaysMatch", {}), caps.get("firstMatch") or []
         key = "goog:chromeOptions"
         for c in first if any(key in c for c in first) else [always]:
-            c[key] = dict(c.get(key, {}), **OPTIONS, androidDeviceSerial=self.serial)
+            c[key] = dict(c.get(key, {}), **self.options, androidDeviceSerial=self.serial)
             c[key].pop("w3c", None)
         return json.dumps(asked).encode()

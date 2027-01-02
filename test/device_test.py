@@ -136,8 +136,9 @@ class Bench:
             (tmp / name).chmod(0o755)
         (tmp / "conf/shotbox").mkdir(parents=True)
         (tmp / "conf/shotbox/targets.toml").write_text(
-            f'[tablet]\nkind = "android-device"\nserial = "{SERIAL}"\n'
-            f'adb = "{tmp}/adb"\nchromedriver = "{tmp}/chromedriver"\n')
+            "".join(f'[{name}]\nkind = "android-device"\nserial = "{SERIAL}"\n'
+                    f'adb = "{tmp}/adb"\nchromedriver = "{tmp}/chromedriver"\n{more}'
+                    for name, more in (("tablet", ""), ("chromium", 'package = "org.chromium.chrome"\n'))))
         device = {"serial": SERIAL, "state": "device", "locked": 0, "size": "1600x2560",
                        "night": "auto", "ports": {"tcp:8000": "tcp:9", "tcp:7": "tcp:7"},
                        "forwards": [[SERIAL, "tcp:5", "tcp:5"]],
@@ -183,7 +184,7 @@ def refused(b):
     r = b.sb("up", "tablet", "--proxy", "8000")
     check(r.returncode and "can't be kept to a proxy" in r.stderr, f"a proxy it wouldn't keep to is refused: {r.stderr}")
     listed = json.loads(b.sb("list", "--json").stdout)
-    check([(t["sealed"], t["why_not"]) for t in listed] == [(False, None)], f"one that's ready isn't called sealed: {listed}")
+    check([(t["sealed"], t["why_not"]) for t in listed] == [(False, None)] * 2, f"one that's ready isn't called sealed: {listed}")
     b.write(guarded=True)
     before = b.now()[0]
     r = b.sb("up", "tablet")
@@ -283,6 +284,19 @@ def asked(url, body=None, **headers):
         return e.code
 
 
+def another_browser(b):
+    got = json.loads(b.sb("up", "chromium").stdout)
+    first = (b.tmp / "asked.json").read_text()      # by shotbox itself, to see that it works
+    with urllib.request.urlopen(got["webdriver"] + "/session", b'{"capabilities": {}}') as answer:
+        b.said += answer.read().decode()
+    for sent in first, (b.tmp / "asked.json").read_text():
+        sent = json.loads(sent)["capabilities"]["alwaysMatch"]["goog:chromeOptions"]
+        check(sent == {"androidPackage": "org.chromium.chrome", "androidKeepAppDataDir": True, "androidDeviceSerial": SERIAL},
+              f"a session is in the browser that the target names: {sent}")
+    check(got["capabilities"]["goog:chromeOptions"]["androidPackage"] == "org.chromium.chrome", "and up says which")
+    b.sb("down", got["lease"])
+
+
 def one_lease(b):
     got = b.up()
     r = b.sb("up", "tablet")
@@ -338,6 +352,7 @@ with tempfile.TemporaryDirectory() as made:
         refused(bench)
         put_back(bench)
         one_lease(bench)
+        another_browser(bench)
     finally:
         bench.sb("down", "--all")
     check("tablet" in bench.said and SERIAL not in bench.said, "nothing said has the serial")
