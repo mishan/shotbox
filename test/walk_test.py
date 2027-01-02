@@ -64,6 +64,9 @@ PAGES = {
         <label>Held <input value="was here"></label><label>Phone <input onkeyup="this.value = this.value.replace(/^(...)(...)(.*)$/, '($1) $2-$3')"></label><label>Name <input></label><label>Swapped <input onkeyup="const n = this.cloneNode(); n.value = this.value; n.removeAttribute('onkeyup'); this.replaceWith(n); n.focus()"></label><label>Shy <input style="position:absolute;top:100px;left:0" onchange="" onkeyup="if (this.value === 'shy') this.value = 'shyshy'"></label><label>Password <input type=password></label><button style="position:absolute;top:300px;left:0;width:90px;height:40px">Under</button>
         <div style="position:absolute;top:300px;left:0;width:90px;height:40px;background:red">Lid</div>
         <button style="position:absolute;top:2500px" onclick="out.textContent='Pressed'">Far down</button><p id=out></p>""",
+    # Safari's page with the keyboard up: its scrollY has the glass's offset in it already.
+    "/lifted": """<style>body { margin: 0; height: 3000px } button { position: fixed; top: 300px }</style><button onclick="this.after('Pressed')">Lifted</button>
+        <script>Object.defineProperty(visualViewport, 'offsetTop', { get: () => 200 })</script>""",
     "/settles": """<body style="height:4000px" onscroll="setTimeout(() => settles.style.marginTop = '150px', 100)">
         <button id=settles style="position:absolute;top:2500px" onclick="this.textContent='Done'">Far off</button>""",
     # All that's fine, and only looks wrong.
@@ -479,6 +482,8 @@ def by_hand(b, driver):
     got = b.walk([{"name": "Far", "go": "/hand", "tap": "Far down"}], "phone", more=("--slow",))
     check(got == (0, [[W]]) and "touch" in log.read_text() and b.results[0]["results"][0]["taps"] == 1,
           f"a slow tap is the target's own finger's too, and counted {got} {b.why(0)}")
+    got = b.walk([{"name": "Lifted", "go": "/lifted", "tap": "Lifted", "see": "Pressed", "within": 3}], "phone")
+    check(got == (0, [[W]]), f"a touch meets what it should with Safari's keyboard up {got} {b.why(0)}")
     got = b.walk([{"name": "Settles", "go": "/settles", "tap": "Far off", "see": "Done", "within": 4}], "phone")
     check(got == (0, [[W]]), f"a touch waits for what a scroll sets off {got} {b.why(0)}")
     slow_ = {**command, "act_s": 2}
