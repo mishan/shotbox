@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- `walk` touches the right place on a page of Safari's while the keyboard is
+  up; it touched too high, by as much as Safari had moved the page.
 - A program that exits while an `a11y` command reads the screen no longer
   ends it with a traceback ("The application no longer exists"), nor has
   another program's windows left out.

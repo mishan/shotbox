@@ -201,9 +201,11 @@ const corner = window.mozInnerScreenX === undefined ? null : [mozInnerScreenX * 
 MET = GLASS + r"""
 const [e] = arguments, r = e.getClientRects()[0] || new DOMRect();
 const mid = (a, b, from, size) => (Math.max(from, a) + Math.min(from + size, b)) / 2;
-const x = mid(r.left, r.right, v.offsetLeft, v.width), y = mid(r.top, r.bottom, v.offsetTop, v.height);
+/* Where the glass begins, as offsetTop says too, but for Safari's with the keyboard up: scrollY has that in it already. */
+const left = v.pageLeft - scrollX, top = v.pageTop - scrollY;
+const x = mid(r.left, r.right, left, v.width), y = mid(r.top, r.bottom, top, v.height);
 const hit = e.getRootNode().elementFromPoint(x, y);
-return hit && (e.contains(hit) || [...e.labels || []].some((l) => l.contains(hit))) ? [(x - v.offsetLeft) * s, (y - v.offsetTop) * s, v.height * s, corner] : [];
+return hit && (e.contains(hit) || [...e.labels || []].some((l) => l.contains(hit))) ? [(x - left) * s, (y - top) * s, v.height * s, corner] : [];
 """
 SCROLLED = "return [scrollX, scrollY];"
 BRING = "arguments[0].scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); return true;"
