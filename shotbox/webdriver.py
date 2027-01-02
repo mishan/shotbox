@@ -248,18 +248,23 @@ class Browser:
 
     def tap(self, element, again_ms=None):
         """By a finger, that comes down again so long after it's lifted."""
+        self.press_at([{"x": 0, "y": 0, "origin": {ELEMENT: element}}, *([None] if again_ms else [])], again_ms)
+
+    def press_at(self, places, between_ms):
+        """By one finger, that comes down at the next so long after it's lifted, or where it was for None."""
         def wait(ms):
             return {"type": "pause", "duration": ms}
-        press = [{"type": "pointerDown", "button": 0}, wait(PRESS_MS), {"type": "pointerUp", "button": 0}]
-        finger = [{"type": "pointerMove", "duration": 0, "x": 0, "y": 0, "origin": {ELEMENT: element}},
-                  *press, *([wait(again_ms), *press] if again_ms else [])]
+        finger = []
+        for n, place in enumerate(places):
+            finger += [*([wait(between_ms)] if n else []), *([{"type": "pointerMove", "duration": 0, **place}] if place else []),
+                       {"type": "pointerDown", "button": 0}, wait(PRESS_MS), {"type": "pointerUp", "button": 0}]
         # chromedriver holds the second press back until a busy page has
         # handled the first, unless another finger has something left to do.
         idle = [wait(0)] * (len(finger) + 2)
         self.post("actions", actions=[
             {"type": "pointer", "id": name, "parameters": {"pointerType": "touch"}, "actions": actions}
             for name, actions in (("finger", finger), ("idle", idle))])
-        self.taps += 2 if again_ms else 1
+        self.taps += len(places)
 
     def slow(self, ms):
         """Keep each page to come busy for so long as each press on it begins."""
