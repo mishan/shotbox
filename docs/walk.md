@@ -42,6 +42,7 @@ A step has a name and does one or more of these, in this order:
 | `go` | opens a path of the site |
 | `tap` | presses the one visible thing with that text or accessible name, or `{ css = "SELECTOR" }` |
 | `again` | with `tap`: a finger taps there twice, the second time coming down that many milliseconds after the first was lifted |
+| `between` | with a list in `tap`, such as `["One", "Two"]`: a finger taps them one after another, each coming down that many milliseconds after the last was lifted. All are found before the first is pressed, and have to be in sight together, so one that moves meanwhile is missed, as a quick person would miss it |
 | `type`, `into` | types into the field with that name or selector |
 | `press` | presses a key, such as `Enter`, `Tab` or `ArrowDown` |
 | `act` | does one of the target's own actions, such as `["back"]`: see [targets.md](targets.md) |
@@ -160,7 +161,7 @@ the phone, whose clock is set to this machine's. What to know of them:
 - While the page is busy Chrome may hand it both fingers' `pointerdown` and
   `pointerup` before the first `click`. The second click still goes to what
   is there by then.
-- With `--slow` or `again` a tap is a finger's. Else it's the driver's own
+- With `--slow`, `again` or `between` a tap is a finger's. Else it's the driver's own
   click, a mouse's, on the phone too. So a slow run differs by more than lateness:
   `pointerType` is `touch`, and `mouseover`, `mousedown` and the focus come
   after `pointerup`, not before.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `walk`: a list in `tap`, with `between`, taps several things at a set pace,
+  each where it was before the first was pressed.
+
 ### Fixed
 
 - `walk` touches the right place on a page of Safari's while the keyboard is

@@ -924,6 +924,32 @@ def commands(b, driver):
     check(r.returncode == 2 and "in two of these" in r.stderr and not both.exists(), "a target is in one of them")
 
 
+def several(b, driver):
+    """Taps on several things, at a set pace."""
+    b.targets(one=driver)
+    row = "<button style='display:block;height:40px' onclick=\"out.textContent += this.textContent\">{}</button>"
+    told = """<p id=out></p><p id=apart></p><script>const at = []; addEventListener('pointerdown', (e) => {
+        document.title = 'pressed'; at.push(e.timeStamp); apart.textContent = at.slice(1).map((t, n) => Math.round((t - at[n]) / 20) * 20).join() + ' apart'; })</script>"""
+    PAGES["/several"] = "".join(map(row.format, ("One ", "Two ", "Three "))) + told
+    # The first press moves the rest up, so what comes under the finger next is another.
+    PAGES["/shifts"] = PAGES["/several"] + "<script>document.querySelector('button').addEventListener('click', (e) => e.target.remove())</script>"
+    PAGES["/tall"] = row.format("One ") + "<p style='height:3000px'></p>" + row.format("Far ") + told
+    PAGES["/lid"] = PAGES["/several"] + "<div style='position:absolute;top:48px;left:0;width:300px;height:40px;background:red'></div>"
+
+    def step(page, *names, **more):
+        return {"name": "x", "go": page, "tap": [*names], "between": 140, "within": 2, **more}
+    for page, names, said in (("/several", ("One", "Three", "Two"), "One Three Two"), ("/shifts", ("One", "Two"), "One Three")):
+        for more in (), ("--slow", "300"):
+            got = b.walk([step(page, *names, see=said)], "one", more=more)
+            check(got == (0, [[W]]) and b.results[0]["results"][0].get("taps") == (len(names) if more else None),
+                  f"several taps, each where it was before the first {page} {more} {got} {b.why(0)}")
+    got = b.walk([step("/several", "One", "Two", "Three", see="200,200 apart")], "one")
+    check(got == (0, [[W]]), f"they come at the pace asked for {got} {b.why(0)}")
+    for page, names, why in (("/tall", ("One", "Far"), "in sight at once"), ("/lid", ("One", "Two"), "lies over"), ("/several", ("One", "None"), "nothing to use is")):
+        got = b.walk([step(page, *names), {"name": "y", "apart": True, "go": page, "see": "One"}], "one")
+        check(got[1][0][0] == B and why in b.why(0) and "title" in b.results[0]["results"][0] and "pressed" not in b.results[0]["results"][0]["title"], f"none is pressed unless all can be {page} {got} {b.why(0)}")
+
+
 def slow(b, driver):
     b.targets(one=driver)
 
@@ -1160,6 +1186,10 @@ def refused(b, driver):
             ("would take no step", [{**go, "only": ["two"]}, {**go, "full": True}], {"short": ["one"]}),
             ("need each other", [{"name": "x", "type": "y"}], {}),
             ("again needs a tap", [{**go, "again": 100}], {}),
+            ("need each other", [{**go, "tap": ["a", "b"]}], {}),
+            ("need each other", [{**go, "tap": "a", "between": 100}], {}),
+            ("in one place", [{**go, "tap": ["a", "b"], "between": 100, "again": 100}], {}),
+            ("two or more", [{**go, "tap": ["a"], "between": 100}], {}),
             ("no such thing", [{**go, "tpa": "y"}], {}),
             ("one [[step]] or more", [], {}),
             ("isn't set", [{**go, "type": {"secret": "UNSET_ONE"}, "into": "y"}], {})):
@@ -1207,6 +1237,7 @@ def main(on):
                 driver = {"url": url, "capabilities": capabilities}
                 if "chrome" in on:
                     real(b, driver)
+                    several(b, driver)
                     slow(b, driver)
                     by_hand(b, driver)
                     left_over(b, program, ["--disable-build-check"], capabilities)

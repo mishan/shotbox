@@ -117,7 +117,7 @@ and the target's own keyboard do what a person's would:
 | `screenshot FILE` | the whole screen, a PNG |
 
 A secret is typed by WebDriver all the same, as an action's words can be read
-by any program on the machine, and so are a step's two taps with `again`. What
+by any program on the machine, and so are a step's taps with `again` or `between`. What
 was typed is read back: its letters and digits must be all that the field gained.
 
 `--config FILE`, for `list` and `up`, takes the targets from another file. A

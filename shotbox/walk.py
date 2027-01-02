@@ -198,15 +198,19 @@ const corner = window.mozInnerScreenX === undefined ? null : [mozInnerScreenX * 
 """
 # Where a finger meets it, the middle of what shows of it, from the page's
 # corner, with how much of the page's height shows, and the corner; or [].
-MET = GLASS + r"""
-const [e] = arguments, r = e.getClientRects()[0] || new DOMRect();
+MIDDLE = GLASS + r"""
 const mid = (a, b, from, size) => (Math.max(from, a) + Math.min(from + size, b)) / 2;
 /* Where the glass begins, as offsetTop says too, but for Safari's with the keyboard up: scrollY has that in it already. */
 const left = v.pageLeft - scrollX, top = v.pageTop - scrollY;
-const x = mid(r.left, r.right, left, v.width), y = mid(r.top, r.bottom, top, v.height);
-const hit = e.getRootNode().elementFromPoint(x, y);
-return hit && (e.contains(hit) || [...e.labels || []].some((l) => l.contains(hit))) ? [(x - left) * s, (y - top) * s, v.height * s, corner] : [];
+const middle = (e) => {
+    const r = e.getClientRects()[0] || new DOMRect();
+    const x = mid(r.left, r.right, left, v.width), y = mid(r.top, r.bottom, top, v.height);
+    const hit = e.getRootNode().elementFromPoint(x, y);
+    return hit && (e.contains(hit) || [...e.labels || []].some((l) => l.contains(hit))) ? [x, y] : null;
+};
 """
+MET = MIDDLE + "const at = middle(arguments[0]); return at ? [(at[0] - left) * s, (at[1] - top) * s, v.height * s, corner] : [];"
+ALL_MET = MIDDLE + "return arguments[0].map(middle);"
 SCROLLED = "return [scrollX, scrollY];"
 BRING = "arguments[0].scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); return true;"
 
@@ -303,6 +307,15 @@ class Leased(Browser):
         if not self.reach(element):
             raise Refused(NOT_YET[0], "something lies over it")
         self.tap(element, again_ms)
+
+    def fingers(self, elements, between_ms):
+        """One after another, where each was before the first was pressed."""
+        for element in elements:
+            self.reach(element)
+        at = self.run(ALL_MET, [{ELEMENT: e} for e in elements])
+        if None in at:
+            raise Refused(NOT_YET[0], "they aren't all in sight at once, or something lies over one")
+        self.press_at([{"x": round(x), "y": round(y), "origin": "viewport"} for x, y in at], between_ms)
 
 
 class Touched(Leased):
@@ -414,7 +427,9 @@ DOES = {"go", "tap", "type", "press", "act", "scroll", "see", "gone", "mark", "b
 SHAPES = {
     "name": (lambda v: isinstance(v, str) and v.strip(), "words"),
     "go": (lambda v: isinstance(v, str) and v.startswith("/"), "a path, from /"),
-    "tap": (is_place, 'words, or { css = "SELECTOR" }'),
+    "tap": (lambda v: is_place(v) or isinstance(v, list) and len(v) > 1 and all(map(is_place, v)),
+            'words, or { css = "SELECTOR" }, or a list of two or more of those'),
+    "between": (lambda v: type(v) is int and 0 < v <= 2000, "milliseconds, 1 to 2000"),
     "again": (lambda v: type(v) is int and 0 < v <= 2000, "milliseconds, 1 to 2000"),
     "type": (is_text, 'text, or { secret = "VARIABLE" }'),
     "into": (is_place, 'words, or { css = "SELECTOR" }'),
@@ -485,6 +500,10 @@ def read_steps(path, site, steps):
             no("type and into need each other")
         if "again" in step and "tap" not in step:
             no("again needs a tap")
+        if isinstance(step.get("tap"), list) != ("between" in step):
+            no("a list in tap and between need each other")
+        if "again" in step and "between" in step:
+            no("again is for a tap in one place")
         if "still" in step and "go" in step:
             no("nothing is still while a page opens")
         if step.get("apart") and "go" not in step:
@@ -577,6 +596,8 @@ def do(browser, site, step, secrets, folder, slow, glance=lambda acted: None):
 
     def tap():
         glance(False)
+        if "between" in step:
+            return browser.fingers([the_one(browser, at, PRESSED, scope) for at in step["tap"]], step["between"])
         it = the_one(browser, step["tap"], PRESSED, scope)
         # The driver's own click is a mouse's, whose place is settled as it comes
         # down: only a finger's click goes to what has moved there since.
