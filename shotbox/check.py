@@ -6,7 +6,7 @@ import re
 import sys
 
 from . import color
-from .a11y import Node, ignored, placed, unseen, walk_end
+from .a11y import Node, ignored, keepers, placed, unseen, walk_end
 from .screen import SessionError
 from .xtest import XError
 
@@ -107,7 +107,8 @@ def check(screen, window, skip=(), knowns=(), edges=None, key="Tab", most=100, t
         if end in ("unfocused", "max"):
             unchecked["focus"] = said
         elif end != "cycle":
-            found("focus", walk["focus"][-1] if walk["focus"] else walk["began"], said)
+            kept = keepers(map(Node, [*walk["focus"], *filter(None, [walk["began"]])]))
+            found("focus", kept[-1] if kept else walk["focus"][-1] if walk["focus"] else walk["began"], said)
         # The one thing in a window that takes the focus never loses it, so
         # nothing changes to measure.
         elif len(stops) > 1 and blind == len(stops):

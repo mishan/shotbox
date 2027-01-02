@@ -2345,9 +2345,9 @@ sys.exit(not any(n['name'] == 'Page 2' for n in t)
   "$sb" run --a11y -- sh -c "'$app' dialog >> '$tmp/typed' & '$sb' a11y tabwalk --window a11y-test" \
     > "$tmp/dialog"
   st2=$?; set -e
-  [ $st = 1 ] && grep -qx 'stuck in a text view, which takes Tab: ctrl+Tab, Escape and F6 leave the focus there' "$tmp/walk" \
+  [ $st = 1 ] && grep -qx 'stuck in a text view, text ".*", which takes Tab: ctrl+Tab, Escape and F6 leave the focus there' "$tmp/walk" \
     && grep -q '^not reached by Tab: text "File name"' "$tmp/walk" \
-    && [ $st2 = 1 ] && grep -qx 'stuck in a text view, which takes Tab: ctrl+Tab and F6 leave the focus there' "$tmp/dialog" \
+    && [ $st2 = 1 ] && grep -qx 'stuck in a text view, text ".*", which takes Tab: ctrl+Tab and F6 leave the focus there' "$tmp/dialog" \
     && [ ! -s "$tmp/typed" ] \
     && ok "a11y: tabwalk finds a focus trap: a text view nothing gets out of, in a dialog too" \
     || { fail "a11y: trap ($st, $st2)"; cat "$tmp/walk" "$tmp/dialog" "$tmp/typed"; }

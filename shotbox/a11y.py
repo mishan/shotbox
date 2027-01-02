@@ -861,6 +861,7 @@ def for_lint(Atspi, nodes):
 # (an editor's search bar), and a pane's, last: Kate and KWrite show a
 # view with it.
 ESCAPES = ("ctrl+Tab", "shift+Tab", "Escape", "F6")
+BROWSER_KEYS = ("ctrl+Tab", "F6")
 
 
 def tab_walk(key="Tab", most=50, window=None, settle=2.0, timeout=10, visible=False,
@@ -882,7 +883,8 @@ def tab_walk(key="Tab", most=50, window=None, settle=2.0, timeout=10, visible=Fa
     that leaves, backward, the walk goes on from the first thing after the
     text view that takes the focus (grab_focus). A cycle with no stop in a
     web page after one of a web page's was left so is "escaped", and
-    Escape is pressed, back to the page.
+    Escape is pressed, back to the page; one that came back is "kept" if
+    only a browser's key left it.
     Where the walk began in one nothing leaves, it gives the focus to the
     first thing outside it that takes it (AT-SPI's grab_focus, which GTK 4
     doesn't do), so the rest of the window is walked before the trap. With
@@ -973,6 +975,12 @@ def tab_walk(key="Tab", most=50, window=None, settle=2.0, timeout=10, visible=Fa
                 continue
             n["tried"].append(k)
             now = press(k, n)
+            # How a web editor that keeps Tab is left, by custom.
+            if (k == "Escape" and "/document web[" in n.path and now is not None
+                    and now._id == n._id and showing(Atspi, n)):
+                k = f"Escape then {key}"
+                n["tried"].append(k)
+                now = press(key, n)
             if not showing(Atspi, n):
                 return now, "closed"
             if contents(Atspi, n) != text:
@@ -1036,6 +1044,8 @@ def tab_walk(key="Tab", most=50, window=None, settle=2.0, timeout=10, visible=Fa
                 "/document web[" in n.path for n in walked[out + 1:]):
             how = "escaped"
             screen.key("Escape")
+        elif how == "cycle" and keepers(walked):
+            how = "kept"
     finally:
         screen.close()
     # Said only where the walk left it; else it's the trap.
@@ -5020,21 +5030,34 @@ def walk_lines(key, most, seen, how, missed, began, focus="shotbox focus", more=
     return lines
 
 
+def keepers(nodes):
+    """Those of `nodes`, text views in a web page, that only a browser's own
+    key left, which a page can't count on its readers to know."""
+    return list({n.path: n for n in nodes if n and "/document web[" in n.path
+                 and n.get("left_by") in BROWSER_KEYS}.values())
+
+
 def walk_end(key, most, seen, how, missed, focus="shotbox focus", began=None, more="--max"):
     """How a walk ended, as a line; `more`, how to allow more presses."""
     tried = seen[-1].get("tried") if seen else None
     # The key itself is tried first in a web page's, and is the one it takes.
     others = [k for k in tried or [] if k != key]
-    left = next((n.left_by for n in reversed([began, *seen]) if n and n.get("left_by")), None)
+    left = next((n for n in reversed([began, *seen]) if n and n.get("left_by")), None)
+
+    def named(n):
+        return f"{n.role} {json.dumps(n.name, ensure_ascii=False)}"
     unreached = f"; {len(missed)} not reached by {key}" if missed else ""
     return {
         "cycle": f"round again after {len(seen)}{unreached}",
         "outside": f"round again, never in the page{unreached}",
-        "escaped": f"left the page by {left}, and {key} never came back to it{unreached}",
-        "trap": (f"stuck in a text view, which takes {key}: "
+        "escaped": left and f"{named(left)} keeps {key}: left the page by {left.left_by}, and "
+                            f"{key} never came back to it{unreached}",
+        "kept": "; ".join(f"{named(n)} keeps {key}: only {n.left_by}, the browser's key, leaves it"
+                          for n in keepers([began, *seen])) + unreached,
+        "trap": (f"stuck in a text view, {named(seen[-1])}, which takes {key}: "
                  + " and ".join(filter(None, [", ".join(others[:-1]), others[-1]]))
                  + (" leave" if len(others) > 1 else " leaves") + " the focus there" if others
-                 else f"stuck: {key} leaves the focus where it was"),
+                 else f"stuck{f' in {named(seen[-1])}' if seen else ''}: {key} leaves the focus where it was"),
         "lost": f"lost: after {key}, no node has the focus",
         "closed": f"stopped: after {tried and tried[-1]}, the text view isn't there",
         "unfocused": "no node has the focus to begin with: give the window the keyboard "

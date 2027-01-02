@@ -7,6 +7,10 @@
 - A program that exits while an `a11y` command reads the screen no longer
   ends it with a traceback ("The application no longer exists"), nor has
   another program's windows left out.
+- `a11y tabwalk` names the field that keeps Tab, and no longer passes a web
+  page in Firefox where only F6, the browser's own key, leaves one. An editor
+  that Escape and then Tab leaves isn't one. In `--json`, such a walk's `end`
+  is `kept`.
 - `shoot` no longer now and then takes a frame from further on in a playing
   video for its first.
 
