@@ -493,17 +493,20 @@ its window's frame too), and F6, a pane's key, last, since Kate and
 KWrite show a view with it. A web page's `<textarea>` doesn't take
 Tab, so in a web page it presses Tab first, and if that moves the
 focus the walk goes on as from any other stop; only a web editor that
-keeps Tab gets the rest (a browser's ctrl+Tab goes to its next tab,
-and Chromium's F6 into its toolbar). If one of those leaves the page
-and Tab, going round the browser's controls, never comes back to it,
-the walk says so, exit 1: `left the page by F6, and Tab never came
-back to it`, and presses Escape, which takes Chromium back to the
-page. shift+Tab leaves backward, so the walk then gives the focus to
+keeps Tab gets the rest, and Tab once more after Escape, which is how
+many are left (a browser's ctrl+Tab goes to its next tab, and its F6
+into its toolbar). One that only the browser's key leaves keeps a
+keyboard user from the rest of the page, so the walk names it, exit 1:
+`entry "Code" keeps Tab: only F6, the browser's key, leaves it`, or if
+Tab, going round the browser's controls, never comes back to the page,
+`left the page by F6, and Tab never came back to it`, and then it
+presses Escape, which takes Chromium back to the page. shift+Tab
+leaves backward, so the walk then gives the focus to
 the first thing after the text view that takes it (AT-SPI's
 `grab_focus`, which Qt does) and goes on from there. The first that moves the focus is said on the node, `a
 text view: ctrl+Tab leaves it`, and the walk goes on; if none does,
-it's a trap, exit 1, `stuck in a text view`. One that changes the
-text is said on the node too, and if the text view is gone after
+it's a trap, exit 1, `stuck in a text view`, which it names. One that
+changes the text is said on the node too, and if the text view is gone after
 one, the walk stops there, exit 1. An editor's own shortcuts can take
 ctrl+Tab: gedit's moves the focus somewhere no node says, and Tab goes
 on from there; gnome-text-editor keeps it for all of them. A walk that

@@ -12,7 +12,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -722,6 +722,50 @@ for (const [name, no, start] of BROWSERS)
         {
             await fs.rm(dir, { recursive: true, force: true });
         }
+    });
+}
+
+/* Each page's text field, what it does as a key is pressed in it, and what the
+   walk says and ends with. */
+const HELD = {
+    input: ['<input aria-label="Held">', 'if (e.key === "Tab") e.preventDefault()',
+            /^stuck in entry "Held": Tab leaves the focus where it was$/m, 1],
+    textarea: ['<textarea aria-label="Held"></textarea>', 'if (e.key === "Tab") e.preventDefault()',
+               /^entry "Held" keeps Tab: (left the page by F6, and Tab never came back to it|only F6, the browser's key, leaves it); 1 not reached by Tab$/m, 1],
+    editor: ['<textarea aria-label="Held"></textarea>', 'if (e.key === "Tab" && !window.out) e.preventDefault(); window.out = e.key === "Escape"',
+             /^entry "Held" .*  <- a text view: Escape then Tab leaves it$[^]*^round again after \d$/m, 0],
+};
+for (const [name, no, start] of BROWSERS)
+{
+    test(`${name} on an --a11y session: a walk names the field that keeps Tab, and lets one be that Escape, then Tab leaves`,
+         { skip: no || atspi() }, async () =>
+    {
+        const shotbox = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'shotbox');
+
+        await Promise.all(Object.entries(HELD).map(async ([kind, [field, does, says, status]]) =>
+        {
+            const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'shotbox-test-'));
+
+            await profile(dir);
+            await fs.writeFile(path.join(dir, 'page.html'), `<title>a11y-held</title><button>First</button>${field}<button>Last</button>
+                <script>document.querySelector('[aria-label]').onkeydown = (e) => { ${does}; };</script>`);
+            try
+            {
+                /* Without the switch, Chromium's toolbar is always marked focused too. */
+                const got = await new Promise((ok) => execFile(shotbox, ['run', '--a11y', '--', 'sh', '-c', `
+                    ${start.replace('--kiosk ', '').replace('--app=', '--disable-field-trial-config ')}"file://$1/page.html" >/dev/null 2>&1 &
+                    "$0" a11y click First --window 'a11y-held.*' --timeout 60 >/dev/null
+                    "$0" a11y tabwalk --document --window 'a11y-held.*'
+                    st=$?; kill $!; exit $st`, shotbox, dir], (e, stdout, stderr) => ok({ status: e?.code ?? 0, stdout, stderr })));
+
+                assert.match(got.stdout, says, `${kind}: ${got.stdout}${got.stderr}`);
+                assert.equal(got.status, status, kind);
+            }
+            finally
+            {
+                await fs.rm(dir, { recursive: true, force: true });
+            }
+        }));
     });
 }
 
